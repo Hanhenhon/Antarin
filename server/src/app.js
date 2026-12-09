@@ -8,6 +8,10 @@ const restaurantAdminRoutes = require("./modules/restaurants/restaurant.admin.ro
 const foodCategoryRoutes = require("./modules/foodcategories/foodcategory.routes");
 const foodCategoryAdminRoutes = require("./modules/foodcategories/foodcategory.admin.routes");
 const partnerRoutes = require("./modules/partner/partner.routes");
+const settingsRoutes = require("./modules/settings/settings.routes");
+const addressRoutes = require("./modules/addresses/address.routes");
+const cartRoutes = require("./modules/cart/cart.routes");
+const menuPublicRoutes = require("./modules/menus/menu.public.routes");
 const errorHandler = require("./middleware/error");
 
 const app = express();
@@ -37,6 +41,10 @@ app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/admin/restaurants", restaurantAdminRoutes);
 app.use("/api/food-categories", foodCategoryRoutes);
 app.use("/api/admin/food-categories", foodCategoryAdminRoutes);
+app.use("/api/menus", menuPublicRoutes);
+app.use("/api/admin/settings", settingsRoutes);
+app.use("/api/addresses", addressRoutes);
+app.use("/api/cart", cartRoutes);
 app.use("/api/partner", partnerRoutes);
 
 // harus paling bawah

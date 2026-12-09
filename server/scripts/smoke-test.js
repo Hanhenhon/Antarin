@@ -474,6 +474,446 @@ async function run() {
     assert(r.body.restaurant.foodCategories.length === 1, "harusnya tinggal 1 kategori");
     expectStatus(await api("DELETE", "/api/admin/food-categories/abc", { token: admin.token }), 400);
   });
+
+  
+  // ---------------------------------------------------------------
+  section("8. Publik: jelajah restoran & cari makanan (tanpa login)");
+  const pub = {};
+  const NASI = `Nasi Spesial ${RUN}`;
+  const HABIS = `Habis ${RUN}`;
+  const STEAK = `Premium Steak ${RUN}`;
+  const LEAKS = ["phone", "status", "ownerId", "owner", "operatingHours", "rejectionReason", "documents", "reviewedById"];
+  const ITEM_KEYS = ["id", "name", "description", "address", "city", "latitude", "longitude", "photoUrl", "foodCategories", "isOpen", "priceRange", "distanceKm"];
+  const list = (qs) => api("GET", `/api/restaurants?search=${RUN}${qs ? "&" + qs : ""}`);
+  const names = (r) => r.body.data.map((x) => x.name);
+
+  await test("siapin data: menu A & B, lokasi B, restoran D (PENDING)", async () => {
+    const mk = async (token, json) => {
+      const r = await api("POST", "/api/partner/menus", { token, json });
+      expectStatus(r, 201);
+      return r.body.menu.id;
+    };
+    pub.nasi = await mk(A.token, { name: NASI, price: 25000, categoryId: cat.a1 });
+    pub.habis = await mk(A.token, { name: HABIS, price: 5000, isAvailable: false });
+    await mk(B.token, { name: STEAK, price: 50000 });
+
+    const v1 = await api("POST", `/api/partner/menus/${pub.nasi}/variants`, { token: A.token, json: { name: "Extra Keju", extraPrice: 3000 } });
+    expectStatus(v1, 201);
+    const v2 = await api("POST", `/api/partner/menus/${pub.nasi}/variants`, { token: A.token, json: { name: "Topping Habis", extraPrice: 2000 } });
+    expectStatus(v2, 201);
+    expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}/variants/${v2.body.variant.id}`, { token: A.token, json: { isAvailable: false } }), 200);
+
+    expectStatus(
+      await api("PATCH", "/api/partner/restaurant", { token: B.token, json: { city: "Jakarta Pusat", latitude: -6.2, longitude: 106.8 } }),
+      200
+    );
+    pub.idA = (await api("GET", "/api/restaurants/me", { token: A.token })).body.restaurant.id;
+    pub.idB = (await api("GET", "/api/restaurants/me", { token: B.token })).body.restaurant.id;
+    pub.idC = (await api("GET", "/api/restaurants/me", { token: C.token })).body.restaurant.id;
+
+    // sisa menu dari bagian 6 dibuang biar hitungan di bagian ini pasti
+    await prisma.menu.deleteMany({ where: { restaurantId: pub.idA, id: { notIn: [pub.nasi, pub.habis] } } });
+
+    const d = await api("POST", "/api/restaurants/register", { form: registerForm("Pak Delta", "Warung Delta", mail("d")) });
+    expectStatus(d, 201);
+    pub.idD = d.body.user.restaurant.id;
+  });
+
+  await test("list tanpa login: cuma restoran APPROVED, tanpa data rahasia", async () => {
+    const r = await list();
+    expectStatus(r, 200);
+    assert(r.body.meta.total === 2, `harusnya 2 restoran, dapat ${r.body.meta.total}`);
+    for (const item of r.body.data) {
+      for (const k of LEAKS) assert(!(k in item), `field "${k}" bocor ke publik`);
+      for (const k of Object.keys(item)) assert(ITEM_KEYS.includes(k), `field asing: ${k}`);
+      assert(typeof item.isOpen === "boolean", "isOpen harus boolean");
+    }
+    assert(!names(r).includes("Warung Delta") && !names(r).includes("Warung Charlie"), "PENDING/REJECTED muncul");
+  });
+  await test("search: cocok ke nama menu, menu yang habis gak dihitung", async () => {
+    const byMenu = await api("GET", `/api/restaurants?search=${encodeURIComponent(STEAK.toUpperCase())}`);
+    expectStatus(byMenu, 200);
+    assert(byMenu.body.meta.total === 1 && byMenu.body.data[0].name === "Warung Bravo", "harusnya cuma Bravo");
+    const byName = await api("GET", "/api/restaurants?search=warung%20alpha");
+    assert(byName.body.data.some((x) => x.name === "Warung Alpha"), "cari nama restoran gagal");
+    const sold = await api("GET", `/api/restaurants?search=${encodeURIComponent(HABIS)}`);
+    assert(sold.body.meta.total === 0, "menu habis ikut nyari restoran");
+  });
+  await test("filter: kategori makanan & kota (huruf besar/kecil gak ngaruh)", async () => {
+    const c = await list(`categoryId=${food.first}`);
+    assert(c.body.meta.total === 1 && names(c)[0] === "Warung Alpha", "filter kategori salah");
+    const city = await list("city=TANGERANG");
+    assert(city.body.meta.total === 1 && names(city)[0] === "Warung Alpha", "filter kota salah");
+    const none = await list("city=Bandung");
+    assert(none.body.meta.total === 0, "harusnya kosong");
+  });
+  await test("filter harga: menu yang habis diabaikan + priceRange", async () => {
+    const hi = await list("minPrice=30000");
+    assert(hi.body.meta.total === 1 && names(hi)[0] === "Warung Bravo", "minPrice salah");
+    const mid = await list("minPrice=20000&maxPrice=30000");
+    assert(mid.body.meta.total === 1 && names(mid)[0] === "Warung Alpha", "rentang harga salah");
+    const low = await list("maxPrice=10000");
+    assert(low.body.meta.total === 0, "menu habis (5000) ikut kehitung");
+    const all = await list();
+    const a = all.body.data.find((x) => x.name === "Warung Alpha");
+    assert(a.priceRange.min === 25000 && a.priceRange.max === 25000, `priceRange salah: ${JSON.stringify(a.priceRange)}`);
+  });
+  await test("urutan newest/name + pagination", async () => {
+    const byName = await list("sort=name");
+    assert(names(byName).join() === "Warung Alpha,Warung Bravo", "sort=name salah");
+    const newest = await list();
+    assert(names(newest).join() === "Warung Bravo,Warung Alpha", "default harusnya terbaru dulu");
+    const p2 = await list("sort=name&limit=1&page=2");
+    assert(p2.body.data.length === 1 && p2.body.data[0].name === "Warung Bravo", "halaman 2 salah");
+    assert(p2.body.meta.totalPages === 2, "totalPages salah");
+  });
+  await test("jarak: urut terdekat & maxDistanceKm", async () => {
+    const near = await list("lat=-6.34&lng=106.73&sort=distance");
+    expectStatus(near, 200);
+    assert(names(near).join() === "Warung Alpha,Warung Bravo", "urutan jarak salah");
+    const [a, b] = near.body.data;
+    assert(a.distanceKm < 2 && b.distanceKm > 15 && b.distanceKm < 20, `jarak aneh: ${a.distanceKm}, ${b.distanceKm}`);
+    const within = await list("lat=-6.34&lng=106.73&maxDistanceKm=5");
+    assert(within.body.meta.total === 1 && names(within)[0] === "Warung Alpha", "maxDistanceKm salah");
+    const noGeo = await list();
+    assert(noGeo.body.data.every((x) => x.distanceKm === null), "tanpa lat/lng harusnya distanceKm null");
+  });
+  await test("query ngaco -> 400, parameter kosong -> tetap 200", async () => {
+    for (const qs of [
+      "sort=distance",
+      "lat=-6.3",
+      "maxDistanceKm=5",
+      "lat=200&lng=106",
+      "minPrice=5000&maxPrice=1000",
+      "limit=999",
+      "page=0",
+      "categoryId=abc",
+      "sort=random",
+    ]) {
+      const r = await list(qs);
+      assert(r.status === 400, `"${qs}" harusnya 400, dapat ${r.status}`);
+    }
+    expectStatus(await list("minPrice=&maxPrice=&lat=&lng=&categoryId=&city="), 200);
+  });
+  await test("detail restoran: jam 7 hari, menu per kategori, variasi tersedia saja", async () => {
+    const r = await api("GET", `/api/restaurants/${pub.idA}?lat=-6.34&lng=106.73`);
+    expectStatus(r, 200);
+    const d = r.body.restaurant;
+    for (const k of LEAKS) assert(!(k in d), `field "${k}" bocor`);
+    assert(d.hours.length === 7 && d.hours[1].open === "08:00" && d.hours[0].isClosed, "jam operasional salah");
+    assert(d.distanceKm < 2, "distanceKm detail salah");
+    assert(d.menuGroups.length === 2, `harusnya 2 grup menu, dapat ${d.menuGroups.length}`);
+    const [g1, g2] = d.menuGroups;
+    assert(g1.category.name === "Makanan Utama" && g1.menus[0].name === NASI, "grup kategori salah");
+    assert(g2.category === null && g2.menus[0].name === HABIS && g2.menus[0].isAvailable === false, "grup tanpa kategori salah");
+    assert(g1.menus[0].variants.length === 1 && g1.menus[0].variants[0].name === "Extra Keju", "variasi habis ikut tampil");
+  });
+  await test("detail: PENDING, REJECTED, gak ada, id ngaco, lat tanpa lng", async () => {
+    expectStatus(await api("GET", `/api/restaurants/${pub.idD}`), 404);
+    expectStatus(await api("GET", `/api/restaurants/${pub.idC}`), 404);
+    expectStatus(await api("GET", "/api/restaurants/999999"), 404);
+    expectStatus(await api("GET", "/api/restaurants/abc"), 400);
+    expectStatus(await api("GET", `/api/restaurants/${pub.idA}?lat=-6.3`), 400);
+  });
+  await test("/restaurants/me tetap jalan (gak ketiban /:id)", async () => {
+    expectStatus(await api("GET", "/api/restaurants/me", { token: A.token }), 200);
+  });
+  await test("cari makanan: cuma menu tersedia + info restoran", async () => {
+    const r = await api("GET", `/api/menus?search=${encodeURIComponent("spesial " + RUN)}`);
+    expectStatus(r, 200);
+    assert(r.body.meta.total === 1, `harusnya 1, dapat ${r.body.meta.total}`);
+    const m = r.body.data[0];
+    assert(m.name === NASI && m.restaurant.name === "Warung Alpha" && m.restaurant.city === "Tangerang Selatan", "data menu/restoran salah");
+    assert(!("isAvailable" in m) && !("restaurantId" in m), "field internal bocor");
+    const sold = await api("GET", `/api/menus?search=${encodeURIComponent(HABIS)}`);
+    assert(sold.body.meta.total === 0, "menu habis muncul di pencarian");
+    const byCat = await api("GET", `/api/menus?search=${RUN}&categoryId=${food.first}`);
+    assert(byCat.body.meta.total === 1 && byCat.body.data[0].name === NASI, "filter kategori makanan salah");
+    expectStatus(await api("GET", "/api/menus?limit=999"), 400);
+  });
+  await test("owner dinonaktifkan -> restoran & menunya hilang dari publik", async () => {
+    const owner = await prisma.restaurant.findUnique({ where: { id: pub.idB }, select: { ownerId: true } });
+    await prisma.user.update({ where: { id: owner.ownerId }, data: { isActive: false } });
+    try {
+      assert((await list()).body.meta.total === 1, "list masih nampilin restoran nonaktif");
+      expectStatus(await api("GET", `/api/restaurants/${pub.idB}`), 404);
+      const m = await api("GET", `/api/menus?search=${encodeURIComponent(STEAK)}`);
+      assert(m.body.meta.total === 0, "menu restoran nonaktif masih muncul");
+    } finally {
+      await prisma.user.update({ where: { id: owner.ownerId }, data: { isActive: true } });
+    }
+    assert((await list()).body.meta.total === 2, "restoran gak balik setelah diaktifin lagi");
+  });
+  
+  // ---------------------------------------------------------------
+  section("9. Pengaturan platform, alamat, keranjang");
+  const cust2 = { email: mail("cust2") };
+  await test("siapin customer kedua", async () => {
+    const r = await api("POST", "/api/auth/register", { json: { name: "Smoke Cust Dua", email: cust2.email, password: PASSWORD } });
+    expectStatus(r, 201);
+    cust2.token = r.body.token;
+  });
+
+  await test("pengaturan platform: cuma admin yang boleh", async () => {
+    expectStatus(await api("GET", "/api/admin/settings"), 401);
+    expectStatus(await api("GET", "/api/admin/settings", { token: cust.token }), 403);
+    expectStatus(await api("PATCH", "/api/admin/settings", { token: A.token, json: { serviceFee: 1 } }), 403);
+    const r = await api("GET", "/api/admin/settings", { token: admin.token });
+    expectStatus(r, 200);
+    const s = r.body.settings;
+    assert(["commissionPercent", "serviceFee", "shippingRatePerKm", "driverRatePerKm"].every((k) => typeof s[k] === "number"), "field pengaturan kurang");
+  });
+  await test("pengaturan platform: validasi, ubah, lalu dikembaliin", async () => {
+    const original = (await api("GET", "/api/admin/settings", { token: admin.token })).body.settings;
+    const { id, updatedAt, ...restore } = original;
+    try {
+      for (const json of [
+        {},
+        { commissionPercent: 150 },
+        { commissionPercent: -1 },
+        { commissionPercent: "10" },
+        { serviceFee: -500 },
+        { serviceFee: 1500.5 },
+        { shippingRatePerKm: 9_999_999 },
+        { driverRatePerKm: "abc" },
+      ]) {
+        const r = await api("PATCH", "/api/admin/settings", { token: admin.token, json });
+        assert(r.status === 400, `${JSON.stringify(json)} harusnya 400, dapat ${r.status}`);
+      }
+      const r = await api("PATCH", "/api/admin/settings", {
+        token: admin.token,
+        json: { commissionPercent: 12.5, serviceFee: 2500 },
+      });
+      expectStatus(r, 200);
+      assert(r.body.settings.commissionPercent === 12.5 && r.body.settings.serviceFee === 2500, "nilai gak berubah");
+      assert(r.body.settings.shippingRatePerKm === original.shippingRatePerKm, "field lain ikut berubah");
+    } finally {
+      expectStatus(await api("PATCH", "/api/admin/settings", { token: admin.token, json: restore }), 200);
+    }
+  });
+
+  const addr = {};
+  const addrBody = (label, extra = {}) => ({
+    label,
+    recipientName: "Smoke Penerima",
+    phone: "081234567890",
+    fullAddress: `Jl. ${label} No. 1, Pamulang`,
+    city: "Tangerang Selatan",
+    latitude: -6.34,
+    longitude: 106.73,
+    ...extra,
+  });
+  await test("alamat: cuma customer yang login", async () => {
+    expectStatus(await api("GET", "/api/addresses"), 401);
+    expectStatus(await api("GET", "/api/addresses", { token: A.token }), 403);
+    expectStatus(await api("GET", "/api/addresses", { token: admin.token }), 403);
+    const r = await api("GET", "/api/addresses", { token: cust.token });
+    expectStatus(r, 200);
+    assert(r.body.addresses.length === 0, "harusnya belum punya alamat");
+  });
+  await test("alamat: data ngaco -> 400", async () => {
+    for (const bad of [
+      { latitude: undefined },
+      { latitude: 200 },
+      { longitude: -181 },
+      { latitude: "-6.3" },
+      { phone: "123" },
+      { label: "" },
+      { fullAddress: "x" },
+    ]) {
+      const r = await api("POST", "/api/addresses", { token: cust.token, json: addrBody("Ngaco", bad) });
+      assert(r.status === 400, `${JSON.stringify(bad)} harusnya 400, dapat ${r.status}`);
+    }
+  });
+  await test("alamat: yang pertama otomatis jadi utama, isDefault pindah kalau diminta", async () => {
+    const a = await api("POST", "/api/addresses", { token: cust.token, json: addrBody("Rumah", { isDefault: false }) });
+    expectStatus(a, 201);
+    assert(a.body.address.isDefault === true, "alamat pertama harusnya utama");
+    addr.home = a.body.address.id;
+
+    const b = await api("POST", "/api/addresses", { token: cust.token, json: addrBody("Kampus", { isDefault: true }) });
+    expectStatus(b, 201);
+    addr.campus = b.body.address.id;
+
+    const c = await api("POST", "/api/addresses", { token: cust.token, json: addrBody("Kos") });
+    expectStatus(c, 201);
+    assert(c.body.address.isDefault === false, "alamat ketiga bukan utama");
+    addr.kos = c.body.address.id;
+
+    const list = (await api("GET", "/api/addresses", { token: cust.token })).body.addresses;
+    assert(list.filter((x) => x.isDefault).length === 1, "harusnya tepat 1 alamat utama");
+    assert(list[0].id === addr.campus && list.length === 3, "alamat utama harusnya paling atas");
+  });
+  await test("alamat: ubah data & ganti alamat utama", async () => {
+    const r = await api("PATCH", `/api/addresses/${addr.kos}`, { token: cust.token, json: { fullAddress: "Jl. Kos Baru No. 9", note: "Pagar hijau" } });
+    expectStatus(r, 200);
+    assert(r.body.address.fullAddress === "Jl. Kos Baru No. 9" && r.body.address.note === "Pagar hijau", "data gak berubah");
+    expectStatus(await api("PATCH", `/api/addresses/${addr.kos}`, { token: cust.token, json: {} }), 400);
+    expectStatus(await api("PATCH", `/api/addresses/${addr.kos}`, { token: cust.token, json: { isDefault: true } }), 400);
+    expectStatus(await api("PATCH", `/api/addresses/${addr.kos}`, { token: cust.token, json: { latitude: 99 } }), 400);
+
+    expectStatus(await api("PUT", `/api/addresses/${addr.home}/default`, { token: cust.token }), 200);
+    const list = (await api("GET", "/api/addresses", { token: cust.token })).body.addresses;
+    assert(list.filter((x) => x.isDefault).length === 1 && list[0].id === addr.home, "alamat utama gak pindah");
+  });
+  await test("alamat: punya orang lain -> 404, id ngaco -> 400", async () => {
+    expectStatus(await api("PATCH", `/api/addresses/${addr.home}`, { token: cust2.token, json: { label: "Hack" } }), 404);
+    expectStatus(await api("PUT", `/api/addresses/${addr.home}/default`, { token: cust2.token }), 404);
+    expectStatus(await api("DELETE", `/api/addresses/${addr.home}`, { token: cust2.token }), 404);
+    expectStatus(await api("DELETE", "/api/addresses/999999", { token: cust.token }), 404);
+    expectStatus(await api("DELETE", "/api/addresses/abc", { token: cust.token }), 400);
+    const mine = (await api("GET", "/api/addresses", { token: cust2.token })).body.addresses;
+    assert(mine.length === 0, "alamat customer lain bocor");
+  });
+  await test("alamat: hapus yang utama -> alamat terbaru naik jadi utama", async () => {
+    expectStatus(await api("DELETE", `/api/addresses/${addr.home}`, { token: cust.token }), 200);
+    const list = (await api("GET", "/api/addresses", { token: cust.token })).body.addresses;
+    assert(list.length === 2, "harusnya sisa 2");
+    assert(list[0].id === addr.kos && list[0].isDefault, "alamat terbaru (Kos) harusnya jadi utama");
+    addr.home = null;
+  });
+  await test("alamat: maksimal 10", async () => {
+    for (let i = 0; i < 8; i++) {
+      expectStatus(await api("POST", "/api/addresses", { token: cust.token, json: addrBody(`Extra ${i}`) }), 201);
+    }
+    expectStatus(await api("POST", "/api/addresses", { token: cust.token, json: addrBody("Ke-11") }), 400);
+  });
+
+  // keranjang
+  const cartApi = (method, url, token, json) => api(method, `/api/cart${url}`, { token, json });
+  const cp = {};
+  await test("siapin data keranjang (id variasi & menu restoran B)", async () => {
+    const detail = (await api("GET", `/api/restaurants/${pub.idA}`)).body.restaurant;
+    const nasi = detail.menuGroups.flatMap((g) => g.menus).find((m) => m.id === pub.nasi);
+    cp.keju = nasi.variants[0].id;
+    const full = (await api("GET", `/api/partner/menus/${pub.nasi}`, { token: A.token })).body.menu;
+    cp.habisVariant = full.variants.find((v) => !v.isAvailable).id;
+    const bMenus = (await api("GET", `/api/partner/menus?search=${encodeURIComponent("Premium Steak " + RUN)}`, { token: B.token })).body.data;
+    cp.steak = bMenus[0].id;
+    assert(cp.keju && cp.habisVariant && cp.steak, "data siapan kurang");
+  });
+  await test("keranjang: cuma customer yang login, awalnya kosong", async () => {
+    expectStatus(await cartApi("GET", ""), 401);
+    expectStatus(await cartApi("GET", "", A.token), 403);
+    expectStatus(await cartApi("GET", "", admin.token), 403);
+    const r = await cartApi("GET", "", cust.token);
+    expectStatus(r, 200);
+    assert(r.body.cart.items.length === 0 && r.body.cart.subtotal === 0 && r.body.cart.restaurant === null, "harusnya kosong");
+  });
+  await test("keranjang: tambah menu + variasi, menu sama digabung", async () => {
+    const r = await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, variantId: cp.keju, quantity: 2 });
+    expectStatus(r, 201);
+    const c = r.body.cart;
+    assert(c.restaurant.id === pub.idA && typeof c.restaurant.isOpen === "boolean", "info restoran salah");
+    assert(c.items.length === 1 && c.items[0].unitPrice === 28000 && c.items[0].lineTotal === 56000, "harga item salah");
+    assert(c.subtotal === 56000 && c.totalItems === 2, "subtotal salah");
+
+    const again = await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, variantId: cp.keju, note: "pedas" });
+    expectStatus(again, 201);
+    assert(again.body.cart.items.length === 1 && again.body.cart.items[0].quantity === 3, "harusnya digabung jadi 3");
+    assert(again.body.cart.items[0].note === "pedas", "catatan gak kesimpen");
+
+    const plain = await cartApi("POST", "/items", cust.token, { menuId: pub.nasi });
+    expectStatus(plain, 201);
+    assert(plain.body.cart.items.length === 2 && plain.body.cart.subtotal === 28000 * 3 + 25000, "tanpa variasi harusnya baris terpisah");
+    cp.lineKeju = plain.body.cart.items[0].id;
+    cp.linePlain = plain.body.cart.items[1].id;
+  });
+  await test("keranjang: menu/variasi gak valid ditolak", async () => {
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId: pub.habis }), 404);
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId: 999999 }), 404);
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, variantId: cp.habisVariant }), 400);
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, variantId: 999999 }), 400);
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId: cp.steak, variantId: cp.keju }), 400);
+    for (const bad of [{}, { menuId: "1" }, { menuId: pub.nasi, quantity: 0 }, { menuId: pub.nasi, quantity: 51 }, { menuId: pub.nasi, quantity: 1.5 }, { menuId: pub.nasi, quantity: "2" }]) {
+      const r = await cartApi("POST", "/items", cust.token, bad);
+      assert(r.status === 400, `${JSON.stringify(bad)} harusnya 400, dapat ${r.status}`);
+    }
+    const after = await cartApi("GET", "", cust.token);
+    assert(after.body.cart.items.length === 2, "keranjang berubah gara-gara request gagal");
+  });
+  await test("keranjang: jumlah maksimal 50 per item", async () => {
+    const r = await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, variantId: cp.keju, quantity: 50 });
+    expectStatus(r, 400);
+    const after = await cartApi("GET", "", cust.token);
+    assert(after.body.cart.items[0].quantity === 3, "jumlah berubah padahal ditolak");
+  });
+  await test("keranjang: menu restoran lain -> 409 minta konfirmasi, keranjang gak berubah", async () => {
+    const r = await cartApi("POST", "/items", cust.token, { menuId: cp.steak });
+    expectStatus(r, 409);
+    assert(r.body.code === "CART_OTHER_RESTAURANT" && r.body.currentRestaurant.id === pub.idA, "kode/restoran konflik salah");
+    const after = await cartApi("GET", "", cust.token);
+    assert(after.body.cart.restaurant.id === pub.idA && after.body.cart.items.length === 2, "keranjang berubah");
+  });
+  await test("keranjang: replaceCart true -> ganti isi ke restoran baru", async () => {
+    const r = await cartApi("POST", "/items", cust.token, { menuId: cp.steak, quantity: 2, replaceCart: true });
+    expectStatus(r, 201);
+    assert(r.body.cart.restaurant.id === pub.idB && r.body.cart.items.length === 1, "harusnya isi restoran B aja");
+    assert(r.body.cart.subtotal === 100000, `subtotal salah: ${r.body.cart.subtotal}`);
+    cp.lineSteak = r.body.cart.items[0].id;
+  });
+  await test("keranjang: ubah jumlah & catatan", async () => {
+    const r = await cartApi("PATCH", `/items/${cp.lineSteak}`, cust.token, { quantity: 5, note: "tanpa sambal" });
+    expectStatus(r, 200);
+    assert(r.body.cart.items[0].quantity === 5 && r.body.cart.subtotal === 250000 && r.body.cart.items[0].note === "tanpa sambal", "ubah gagal");
+    const clear = await cartApi("PATCH", `/items/${cp.lineSteak}`, cust.token, { note: null });
+    assert(clear.body.cart.items[0].note === null, "catatan gak kehapus");
+    expectStatus(await cartApi("PATCH", `/items/${cp.lineSteak}`, cust.token, { quantity: 0 }), 400);
+    expectStatus(await cartApi("PATCH", `/items/${cp.lineSteak}`, cust.token, { quantity: 51 }), 400);
+    expectStatus(await cartApi("PATCH", `/items/${cp.lineSteak}`, cust.token, {}), 400);
+  });
+  await test("keranjang: item orang lain -> 404, id ngaco -> 400, keranjang terpisah", async () => {
+    expectStatus(await cartApi("PATCH", `/items/${cp.lineSteak}`, cust2.token, { quantity: 1 }), 404);
+    expectStatus(await cartApi("DELETE", `/items/${cp.lineSteak}`, cust2.token), 404);
+    expectStatus(await cartApi("DELETE", "/items/999999", cust.token), 404);
+    expectStatus(await cartApi("DELETE", "/items/abc", cust.token), 400);
+    const other = await cartApi("GET", "", cust2.token);
+    assert(other.body.cart.items.length === 0, "keranjang customer lain bocor");
+  });
+  await test("keranjang: hapus item terakhir -> bebas pilih restoran lain tanpa konfirmasi", async () => {
+    const r = await cartApi("DELETE", `/items/${cp.lineSteak}`, cust.token);
+    expectStatus(r, 200);
+    assert(r.body.cart.items.length === 0 && r.body.cart.restaurant === null, "harusnya kosong");
+    const add = await cartApi("POST", "/items", cust.token, { menuId: pub.nasi, quantity: 2 });
+    expectStatus(add, 201);
+    assert(add.body.cart.restaurant.id === pub.idA, "harusnya restoran A");
+  });
+  await test("keranjang: menu habis / restoran nonaktif -> item ditandai & gak dihitung", async () => {
+    expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { isAvailable: false } }), 200);
+    const off = await cartApi("GET", "", cust.token);
+    assert(off.body.cart.items[0].isAvailable === false && off.body.cart.subtotal === 0 && off.body.cart.hasUnavailableItems, "menu habis harusnya ditandai");
+    expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { isAvailable: true } }), 200);
+    const on = await cartApi("GET", "", cust.token);
+    assert(on.body.cart.items[0].isAvailable && on.body.cart.subtotal === 50000 && !on.body.cart.hasUnavailableItems, "harusnya normal lagi");
+
+    const owner = await prisma.restaurant.findUnique({ where: { id: pub.idA }, select: { ownerId: true } });
+    await prisma.user.update({ where: { id: owner.ownerId }, data: { isActive: false } });
+    try {
+      const r = await cartApi("GET", "", cust.token);
+      assert(r.body.cart.items[0].isAvailable === false && r.body.cart.subtotal === 0, "restoran nonaktif harusnya bikin item gak tersedia");
+    } finally {
+      await prisma.user.update({ where: { id: owner.ownerId }, data: { isActive: true } });
+    }
+  });
+  await test("keranjang: menu dihapus restoran -> otomatis hilang dari keranjang", async () => {
+    const tmp = await api("POST", "/api/partner/menus", { token: A.token, json: { name: `Sementara ${RUN}`, price: 7000 } });
+    expectStatus(tmp, 201);
+    const add = await cartApi("POST", "/items", cust.token, { menuId: tmp.body.menu.id });
+    assert(add.body.cart.items.length === 2, "menu sementara gak masuk");
+    expectStatus(await api("DELETE", `/api/partner/menus/${tmp.body.menu.id}`, { token: A.token }), 200);
+    const after = await cartApi("GET", "", cust.token);
+    assert(after.body.cart.items.length === 1, "menu yang dihapus masih ada di keranjang");
+  });
+  await test("keranjang: kosongkan semuanya (aman dipanggil dua kali)", async () => {
+    const r = await cartApi("DELETE", "", cust.token);
+    expectStatus(r, 200);
+    assert(r.body.cart.items.length === 0, "harusnya kosong");
+    expectStatus(await cartApi("DELETE", "", cust.token), 200);
+    expectStatus(await cartApi("DELETE", "", cust2.token), 200);
+    const add = await cartApi("POST", "/items", cust.token, { menuId: cp.steak });
+    expectStatus(add, 201);
+    assert(add.body.cart.restaurant.id === pub.idB, "habis dikosongin harusnya bebas pilih restoran");
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
