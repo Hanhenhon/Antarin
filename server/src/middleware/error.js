@@ -1,0 +1,24 @@
+const { ZodError } = require("zod");
+
+function errorHandler(err, req, res, next) {
+  if (err instanceof ZodError) {
+    return res.status(400).json({
+      message: "Data tidak valid",
+      errors: err.issues.map((i) => ({ field: i.path.join("."), message: i.message })),
+    });
+  }
+
+  // P2002 = data unik sudah dipakai
+  if (err.code === "P2002") {
+    return res.status(409).json({ message: "Data sudah terdaftar" });
+  }
+
+  const status = err.status || 500;
+  if (status === 500) console.error(err);
+
+  res.status(status).json({
+    message: status === 500 ? "Terjadi kesalahan di server" : err.message,
+  });
+}
+
+module.exports = errorHandler;
