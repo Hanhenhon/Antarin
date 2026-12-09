@@ -1,3 +1,4 @@
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const prisma = require("./config/db");
@@ -11,6 +12,14 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+
+// foto restoran & menu itu publik. folder dokumen (KTP) sengaja TIDAK di-serve
+app.use(
+  "/uploads/images",
+  express.static(path.join(__dirname, "../uploads/images"), {
+    setHeaders: (res) => res.set("X-Content-Type-Options", "nosniff"),
+  })
+);
 
 app.get("/", (req, res) => {
   res.json({ message: "Express API berhasil dijalankan!" });
@@ -26,6 +35,7 @@ app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/admin/restaurants", restaurantAdminRoutes);
 app.use("/api/partner", partnerRoutes);
 
+// harus paling bawah
 app.use(errorHandler);
 
 module.exports = app;

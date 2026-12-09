@@ -1,4 +1,5 @@
 const prisma = require("../../config/db");
+const { removeFile, imageUrl, deleteImage } = require("../../middleware/uploadImage");
 const { TIMEZONE, isOpenNow } = require("../../utils/openStatus");
 const { updateProfileSchema, setHoursSchema } = require("./restaurant.partner.schema");
 
@@ -12,6 +13,26 @@ async function updateProfile(req, res) {
   });
 
   res.json({ restaurant });
+}
+
+async function setPhoto(req, res) {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: "Foto wajib diunggah (field: photo)" });
+    }
+
+    const restaurant = await prisma.restaurant.update({
+      where: { id: req.restaurant.id },
+      data: { photoUrl: imageUrl(req.file) },
+      omit: { reviewedById: true },
+    });
+
+    deleteImage(req.restaurant.photoUrl); // foto lama dibuang
+    res.json({ restaurant });
+  } catch (err) {
+    removeFile(req.file);
+    throw err;
+  }
 }
 
 // selalu balikin 7 hari, hari yang belum diatur dianggap tutup
@@ -56,4 +77,4 @@ async function setHours(req, res) {
   res.json(await buildHoursResponse(restaurantId));
 }
 
-module.exports = { updateProfile, getHours, setHours };
+module.exports = { updateProfile, setPhoto, getHours, setHours };

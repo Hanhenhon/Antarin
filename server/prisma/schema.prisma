@@ -44,6 +44,7 @@ model Restaurant {
   description     String?
   address         String
   phone           String
+  photoUrl        String?        @map("photo_url")
   status          ApprovalStatus @default(PENDING)
   rejectionReason String?        @map("rejection_reason")
   reviewedById    Int?           @map("reviewed_by_id")
@@ -54,6 +55,7 @@ model Restaurant {
   documents      RestaurantDocument[]
   operatingHours OperatingHour[]
   menuCategories MenuCategory[]
+  menus          Menu[]
 
   @@index([status])
   @@map("restaurants")
@@ -96,6 +98,42 @@ model MenuCategory {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
+  menus Menu[]
+
   @@unique([restaurantId, name])
   @@map("menu_categories")
+}
+
+model Menu {
+  id           Int           @id @default(autoincrement())
+  restaurantId Int           @map("restaurant_id")
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  categoryId   Int?          @map("category_id")
+  category     MenuCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name         String
+  description  String?
+  price        Int // dalam rupiah
+  photoUrl     String?       @map("photo_url")
+  isAvailable  Boolean       @default(true) @map("is_available")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  variants MenuVariant[]
+
+  @@index([restaurantId])
+  @@index([categoryId])
+  @@map("menus")
+}
+
+model MenuVariant {
+  id          Int      @id @default(autoincrement())
+  menuId      Int      @map("menu_id")
+  menu        Menu     @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  name        String
+  extraPrice  Int      @default(0) @map("extra_price") // tambahan harga dalam rupiah
+  isAvailable Boolean  @default(true) @map("is_available")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([menuId])
+  @@map("menu_variants")
 }
