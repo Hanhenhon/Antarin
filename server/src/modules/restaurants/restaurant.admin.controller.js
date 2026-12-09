@@ -1,5 +1,6 @@
 const path = require("path");
 const prisma = require("../../config/db");
+const toId = require("../../utils/toId");
 const { DOCUMENT_DIR } = require("../../middleware/upload");
 const { rejectSchema, listQuerySchema } = require("./restaurant.schema");
 
@@ -28,7 +29,7 @@ async function listRestaurants(req, res) {
 }
 
 async function getRestaurant(req, res) {
-  const id = Number(req.params.id);
+  const id = toId(req.params.id);
   const restaurant = await prisma.restaurant.findUnique({
     where: { id },
     include: {
@@ -43,7 +44,7 @@ async function getRestaurant(req, res) {
 
 async function downloadDocument(req, res) {
   const doc = await prisma.restaurantDocument.findFirst({
-    where: { id: Number(req.params.docId), restaurantId: Number(req.params.id) },
+    where: { id: toId(req.params.docId), restaurantId: toId(req.params.id) },
   });
 
   if (!doc) throw notFound("Dokumen tidak ditemukan");
@@ -54,7 +55,7 @@ async function downloadDocument(req, res) {
 
 // updateMany + syarat status PENDING = anti dobel klik / dua admin sekaligus
 async function review(req, res, data) {
-  const id = Number(req.params.id);
+  const id = toId(req.params.id);
 
   const result = await prisma.restaurant.updateMany({
     where: { id, status: "PENDING" },

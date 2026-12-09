@@ -19,7 +19,11 @@ function errorHandler(err, req, res, next) {
   if (err.code === "P2002") {
     return res.status(409).json({ message: "Data sudah terdaftar" });
   }
-
+  // P2025 = data yang mau diubah/dihapus tidak ketemu
+  if (err.code === "P2025") {
+    return res.status(404).json({ message: "Data tidak ditemukan" });
+  }
+  
   const status = err.status || 500;
   if (status === 500) console.error(err);
 
