@@ -1,18 +1,54 @@
 const prisma = require("../../config/db");
 const { removeFile, imageUrl, deleteImage } = require("../../middleware/uploadImage");
 const { TIMEZONE, isOpenNow } = require("../../utils/openStatus");
-const { updateProfileSchema, setHoursSchema } = require("./restaurant.partner.schema");
+const { updateProfileSchema, setCategoriesSchema, setHoursSchema } = require("./restaurant.partner.schema");
+
+// profil lengkap restoran + kategori makanannya
+async function findProfile(id) {
+  const restaurant = await prisma.restaurant.findUnique({
+    where: { id },
+    omit: { reviewedById: true },
+    include: {
+      foodCategories: { select: { foodCategory: { select: { id: true, name: true } } } },
+    },
+  });
+
+  return { ...restaurant, foodCategories: restaurant.foodCategories.map((fc) => fc.foodCategory) };
+}
+
+async function getProfile(req, res) {
+  res.json({ restaurant: await findProfile(req.restaurant.id) });
+}
 
 async function updateProfile(req, res) {
   const data = updateProfileSchema.parse(req.body);
 
-  const restaurant = await prisma.restaurant.update({
-    where: { id: req.restaurant.id },
-    data,
-    omit: { reviewedById: true },
-  });
+  await prisma.restaurant.update({ where: { id: req.restaurant.id }, data });
 
-  res.json({ restaurant });
+  res.json({ restaurant: await findProfile(req.restaurant.id) });
+}
+
+// PUT = ganti seluruh kategori restoran (maksimal 3)
+async function setCategories(req, res) {
+  const { categoryIds } = setCategoriesSchema.parse(req.body);
+  const ids = [...new Set(categoryIds)];
+  const restaurantId = req.restaurant.id;
+
+  const found = await prisma.foodCategory.count({ where: { id: { in: ids } } });
+  if (found !== ids.length) {
+    const err = new Error("Ada kategori yang tidak ditemukan");
+    err.status = 400;
+    throw err;
+  }
+
+  await prisma.$transaction([
+    prisma.restaurantFoodCategory.deleteMany({ where: { restaurantId } }),
+    prisma.restaurantFoodCategory.createMany({
+      data: ids.map((foodCategoryId) => ({ restaurantId, foodCategoryId })),
+    }),
+  ]);
+
+  res.json({ restaurant: await findProfile(restaurantId) });
 }
 
 async function setPhoto(req, res) {
@@ -77,4 +113,4 @@ async function setHours(req, res) {
   res.json(await buildHoursResponse(restaurantId));
 }
 
-module.exports = { updateProfile, setPhoto, getHours, setHours };
+module.exports = { getProfile, updateProfile, setCategories, setPhoto, getHours, setHours };

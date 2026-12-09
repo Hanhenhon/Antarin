@@ -33,7 +33,12 @@ const listMenusQuerySchema = z.object({
 
 const createVariantSchema = z.object({
   name: z.string().trim().min(1, "Nama variasi wajib diisi").max(50, "Nama variasi maksimal 50 karakter"),
-  extraPrice: z.number("Harga tambahan harus berupa angka").int().min(0, "Harga tambahan minimal 0").max(1_000_000).optional(),
+  extraPrice: z
+    .number("Harga tambahan harus berupa angka")
+    .int("Harga tambahan harus bilangan bulat")
+    .min(0, "Harga tambahan minimal 0")
+    .max(1_000_000, "Harga tambahan maksimal 1.000.000")
+    .optional(),
   isAvailable: z.boolean().optional(),
 });
 

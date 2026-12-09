@@ -45,6 +45,9 @@ model Restaurant {
   address         String
   phone           String
   photoUrl        String?        @map("photo_url")
+  city            String?
+  latitude        Float?
+  longitude       Float?
   status          ApprovalStatus @default(PENDING)
   rejectionReason String?        @map("rejection_reason")
   reviewedById    Int?           @map("reviewed_by_id")
@@ -56,6 +59,7 @@ model Restaurant {
   operatingHours OperatingHour[]
   menuCategories MenuCategory[]
   menus          Menu[]
+  foodCategories RestaurantFoodCategory[]
 
   @@index([status])
   @@map("restaurants")
@@ -136,4 +140,27 @@ model MenuVariant {
 
   @@index([menuId])
   @@map("menu_variants")
+}
+
+model FoodCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  restaurants RestaurantFoodCategory[]
+
+  @@map("food_categories")
+}
+
+model RestaurantFoodCategory {
+  restaurantId   Int          @map("restaurant_id")
+  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  foodCategoryId Int          @map("food_category_id")
+  foodCategory   FoodCategory @relation(fields: [foodCategoryId], references: [id], onDelete: Cascade)
+
+  @@id([restaurantId, foodCategoryId])
+  @@index([foodCategoryId])
+  @@map("restaurant_food_categories")
 }

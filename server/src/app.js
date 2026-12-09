@@ -5,6 +5,8 @@ const prisma = require("./config/db");
 const authRoutes = require("./modules/auth/auth.routes");
 const restaurantRoutes = require("./modules/restaurants/restaurant.routes");
 const restaurantAdminRoutes = require("./modules/restaurants/restaurant.admin.routes");
+const foodCategoryRoutes = require("./modules/foodcategories/foodcategory.routes");
+const foodCategoryAdminRoutes = require("./modules/foodcategories/foodcategory.admin.routes");
 const partnerRoutes = require("./modules/partner/partner.routes");
 const errorHandler = require("./middleware/error");
 
@@ -33,6 +35,8 @@ app.get("/api/health", async (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/admin/restaurants", restaurantAdminRoutes);
+app.use("/api/food-categories", foodCategoryRoutes);
+app.use("/api/admin/food-categories", foodCategoryAdminRoutes);
 app.use("/api/partner", partnerRoutes);
 
 // harus paling bawah
