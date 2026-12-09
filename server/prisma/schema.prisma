@@ -13,6 +13,13 @@ enum Role {
   ADMIN
 }
 
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
 model User {
   id           Int      @id @default(autoincrement())
   name         String
@@ -24,5 +31,43 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  restaurant Restaurant?
+
   @@map("users")
+}
+
+model Restaurant {
+  id              Int            @id @default(autoincrement())
+  ownerId         Int            @unique @map("owner_id")
+  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  address         String
+  phone           String
+  status          ApprovalStatus @default(PENDING)
+  rejectionReason String?        @map("rejection_reason")
+  reviewedById    Int?           @map("reviewed_by_id")
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  documents RestaurantDocument[]
+
+  @@index([status])
+  @@map("restaurants")
+}
+
+model RestaurantDocument {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  type         String     @default("KTP")
+  fileName     String     @map("file_name")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  size         Int
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([restaurantId])
+  @@map("restaurant_documents")
 }

@@ -1,4 +1,5 @@
 const { ZodError } = require("zod");
+const multer = require("multer");
 
 function errorHandler(err, req, res, next) {
   if (err instanceof ZodError) {
@@ -6,6 +7,12 @@ function errorHandler(err, req, res, next) {
       message: "Data tidak valid",
       errors: err.issues.map((i) => ({ field: i.path.join("."), message: i.message })),
     });
+  }
+
+  if (err instanceof multer.MulterError) {
+    const message =
+      err.code === "LIMIT_FILE_SIZE" ? "Ukuran file maksimal 2MB" : "Upload file tidak valid";
+    return res.status(400).json({ message });
   }
 
   // P2002 = data unik sudah dipakai
