@@ -914,12 +914,279 @@ async function run() {
     expectStatus(add, 201);
     assert(add.body.cart.restaurant.id === pub.idB, "habis dikosongin harusnya bebas pilih restoran");
   });
+  
+  // ---------------------------------------------------------------
+  section("10. Checkout, bayar simulasi, pesanan");
+  const settingsBefore = (await api("GET", "/api/admin/settings", { token: admin.token })).body.settings;
+  const { id: _sid, updatedAt: _sat, ...settingsRestore } = settingsBefore;
+  const allDay = { hours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, open: "00:00", close: "23:59" })) };
+  const closedAll = { hours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, isClosed: true })) };
+  const co = (token, json) => api("POST", "/api/checkout", { token, json });
+  const orderApi = (method, url, token, json) => api(method, `/api/orders${url}`, { token, json });
+  const fill = async (menuId, quantity = 1, variantId) =>
+    expectStatus(await cartApi("POST", "/items", cust.token, { menuId, quantity, variantId, replaceCart: true }), 201);
+  const orders = {};
+
+  try {
+    await test("siapin: restoran buka seharian, tarif platform dikunci", async () => {
+      expectStatus(await api("PUT", "/api/partner/operating-hours", { token: A.token, json: allDay }), 200);
+      expectStatus(await api("PUT", "/api/partner/operating-hours", { token: B.token, json: allDay }), 200);
+      const s = await api("PATCH", "/api/admin/settings", {
+        token: admin.token,
+        json: { commissionPercent: 10, serviceFee: 2000, shippingRatePerKm: 3000, driverRatePerKm: 2000 },
+      });
+      expectStatus(s, 200);
+      expectStatus(await cartApi("DELETE", "", cust.token), 200);
+    });
+    await test("checkout: cuma customer yang login, keranjang kosong -> 400", async () => {
+      expectStatus(await api("GET", "/api/checkout/preview"), 401);
+      expectStatus(await api("GET", "/api/checkout/preview", { token: A.token }), 403);
+      expectStatus(await co(undefined, {}), 401);
+      expectStatus(await co(admin.token, {}), 403);
+      expectStatus(await api("GET", "/api/checkout/preview", { token: cust.token }), 400);
+      expectStatus(await api("GET", "/api/checkout/preview", { token: cust2.token }), 400);
+    });
+    await test("preview: rincian biaya benar", async () => {
+      await fill(pub.nasi, 2, cp.keju);
+      await fill(pub.nasi, 1);
+      const r = await api("GET", "/api/checkout/preview", { token: cust.token });
+      expectStatus(r, 200);
+      const c = r.body.checkout;
+      const a = c.amounts;
+      assert(a.subtotal === 56000 + 25000, `subtotal salah: ${a.subtotal}`);
+      assert(a.distanceKm > 0 && a.distanceKm < 2, `jarak aneh: ${a.distanceKm}`);
+      assert(a.shippingFee === Math.round(a.distanceKm * 3000), "ongkir harusnya jarak x 3000");
+      assert(a.serviceFee === 2000 && a.total === a.subtotal + a.shippingFee + a.serviceFee, "total salah");
+      assert(c.items.length === 2 && c.items[0].lineTotal === 56000, "item salah");
+      assert(c.address.id === addr.kos, "tanpa addressId harusnya pakai alamat utama");
+      assert(c.paymentMethods.join() === "QRIS,E_WALLET,COD", "metode bayar salah");
+
+      const campus = await api("GET", `/api/checkout/preview?addressId=${addr.campus}`, { token: cust.token });
+      assert(campus.body.checkout.address.id === addr.campus, "addressId gak dipakai");
+      expectStatus(await api("GET", "/api/checkout/preview?addressId=", { token: cust.token }), 200);
+      expectStatus(await api("GET", "/api/checkout/preview?addressId=999999", { token: cust.token }), 404);
+      expectStatus(await api("GET", "/api/checkout/preview?addressId=abc", { token: cust.token }), 400);
+
+      expectStatus(await cartApi("POST", "/items", cust2.token, { menuId: pub.nasi }), 201);
+      expectStatus(await api("GET", `/api/checkout/preview?addressId=${addr.kos}`, { token: cust2.token }), 404);
+      expectStatus(await api("GET", "/api/checkout/preview", { token: cust2.token }), 400);
+      expectStatus(await cartApi("DELETE", "", cust2.token), 200);
+    });
+    await test("checkout: data ngaco -> 400, keranjang tetap utuh", async () => {
+      for (const bad of [
+        {},
+        { addressId: addr.kos },
+        { paymentMethod: "COD" },
+        { addressId: String(addr.kos), paymentMethod: "COD" },
+        { addressId: addr.kos, paymentMethod: "BITCOIN" },
+        { addressId: addr.kos, paymentMethod: "COD", note: "x".repeat(201) },
+      ]) {
+        const r = await co(cust.token, bad);
+        assert(r.status === 400, `${JSON.stringify(bad).slice(0, 60)} harusnya 400, dapat ${r.status}`);
+      }
+      expectStatus(await co(cust.token, { addressId: 999999, paymentMethod: "COD" }), 404);
+      const cart = await cartApi("GET", "", cust.token);
+      assert(cart.body.cart.items.length === 2, "keranjang berubah gara-gara checkout gagal");
+    });
+    await test("checkout ditolak: restoran tutup, menu habis, restoran tanpa lokasi", async () => {
+      const body = { addressId: addr.campus, paymentMethod: "COD" };
+
+      expectStatus(await api("PUT", "/api/partner/operating-hours", { token: A.token, json: closedAll }), 200);
+      const closed = await co(cust.token, body);
+      expectStatus(closed, 409);
+      assert(closed.body.code === "RESTAURANT_CLOSED", "kode tutup salah");
+      expectStatus(await api("GET", "/api/checkout/preview", { token: cust.token }), 409);
+      expectStatus(await api("PUT", "/api/partner/operating-hours", { token: A.token, json: allDay }), 200);
+
+      expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { isAvailable: false } }), 200);
+      const sold = await co(cust.token, body);
+      expectStatus(sold, 409);
+      assert(sold.body.code === "CART_ITEMS_UNAVAILABLE" && sold.body.unavailableItems.length === 2, "info menu habis salah");
+      expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { isAvailable: true } }), 200);
+
+      await prisma.restaurant.update({ where: { id: pub.idA }, data: { latitude: null, longitude: null } });
+      try {
+        const noLoc = await co(cust.token, body);
+        expectStatus(noLoc, 409);
+        assert(noLoc.body.code === "RESTAURANT_NO_LOCATION", "kode lokasi salah");
+      } finally {
+        await prisma.restaurant.update({ where: { id: pub.idA }, data: { latitude: -6.3405, longitude: 106.7381 } });
+      }
+      const cart = await cartApi("GET", "", cust.token);
+      assert(cart.body.cart.items.length === 2, "keranjang berubah gara-gara checkout ditolak");
+    });
+    await test("checkout COD: pesanan jadi, keranjang kosong, harga & komisi benar", async () => {
+      const r = await co(cust.token, { addressId: addr.campus, paymentMethod: "COD", note: "Jangan pedas" });
+      expectStatus(r, 201);
+      const o = r.body.order;
+      orders.cod = o;
+      assert(/^ANT-\d{6}-[A-Z0-9]{5}$/.test(o.orderCode), `format kode salah: ${o.orderCode}`);
+      assert(o.status === "AWAITING_RESTAURANT" && o.statusLabel === "Menunggu konfirmasi restoran", "status COD salah");
+      assert(o.payment.method === "COD" && o.payment.status === "PENDING" && o.payment.amount === o.amounts.total, "pembayaran COD salah");
+      assert(o.amounts.subtotal === 81000 && o.amounts.serviceFee === 2000, "biaya salah");
+      assert(o.amounts.shippingFee === Math.round(o.amounts.distanceKm * 3000), "ongkir salah");
+      assert(o.amounts.total === 81000 + 2000 + o.amounts.shippingFee, "total salah");
+      assert(o.items.length === 2 && o.items[0].name === "Nasi Spesial " + RUN && o.items[0].variantName === "Extra Keju", "item pesanan salah");
+      assert(o.items[0].unitPrice === 28000 && o.items[0].lineTotal === 56000, "harga item salah");
+      assert(o.note === "Jangan pedas" && o.restaurant.name === "Warung Alpha", "catatan/restoran salah");
+      assert(o.delivery.recipientName === "Smoke Penerima" && o.delivery.address.includes("Kampus"), "alamat pengiriman salah");
+      assert(o.timeline.length === 1 && o.timeline[0].status === "AWAITING_RESTAURANT", "timeline salah");
+      const text = JSON.stringify(o);
+      assert(!/commission|driverEarning|restaurantEarning/.test(text), "data internal bocor ke customer");
+
+      const db = await prisma.order.findUnique({ where: { id: o.id } });
+      assert(db.commissionPercent === 10 && db.commissionAmount === 8100 && db.restaurantEarning === 72900, "komisi salah");
+      assert(db.driverEarning === Math.round(o.amounts.distanceKm * 2000), "penghasilan driver salah");
+
+      const cart = await cartApi("GET", "", cust.token);
+      assert(cart.body.cart.items.length === 0 && cart.body.cart.restaurant === null, "keranjang harusnya kosong");
+    });
+    await test("pesanan gak ikut berubah kalau harga menu / alamat diedit", async () => {
+      expectStatus(await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { price: 30000 } }), 200);
+      expectStatus(await api("PATCH", `/api/addresses/${addr.campus}`, { token: cust.token, json: { fullAddress: "Alamat Baru Banget" } }), 200);
+      try {
+        const r = await orderApi("GET", `/${orders.cod.id}`, cust.token);
+        expectStatus(r, 200);
+        assert(r.body.order.items[0].unitPrice === 28000 && r.body.order.amounts.subtotal === 81000, "harga pesanan ikut berubah");
+        assert(r.body.order.delivery.address.includes("Kampus"), "alamat pesanan ikut berubah");
+      } finally {
+        await api("PATCH", `/api/partner/menus/${pub.nasi}`, { token: A.token, json: { price: 25000 } });
+        await api("PATCH", `/api/addresses/${addr.campus}`, { token: cust.token, json: { fullAddress: "Jl. Kampus No. 1, Pamulang" } });
+      }
+    });
+    await test("checkout QRIS: status menunggu pembayaran, ongkir ikut jarak", async () => {
+      await fill(cp.steak, 1);
+      const r = await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS" });
+      expectStatus(r, 201);
+      const o = r.body.order;
+      orders.qris = o;
+      assert(o.status === "PENDING_PAYMENT" && o.payment.method === "QRIS" && o.payment.status === "PENDING", "status QRIS salah");
+      assert(o.amounts.distanceKm > 15 && o.amounts.distanceKm < 20, `jarak aneh: ${o.amounts.distanceKm}`);
+      assert(o.amounts.shippingFee === Math.round(o.amounts.distanceKm * 3000), "ongkir salah");
+      assert(o.amounts.total === 50000 + 2000 + o.amounts.shippingFee, "total salah");
+    });
+    await test("bayar simulasi: berhasil, gak bisa dobel, COD gak perlu bayar", async () => {
+      const id = orders.qris.id;
+      expectStatus(await orderApi("POST", `/${id}/pay`, cust2.token), 404);
+      expectStatus(await orderApi("POST", `/${orders.cod.id}/pay`, cust.token), 400);
+      expectStatus(await orderApi("POST", "/abc/pay", cust.token), 400);
+      const r = await orderApi("POST", `/${id}/pay`, cust.token);
+      expectStatus(r, 200);
+      const o = r.body.order;
+      assert(o.status === "AWAITING_RESTAURANT" && o.payment.status === "PAID", "status setelah bayar salah");
+      assert(o.payment.reference === `SIM-${o.orderCode}` && o.payment.paidAt, "referensi/waktu bayar salah");
+      assert(o.timeline.length === 2, "timeline harusnya 2 entri");
+      expectStatus(await orderApi("POST", `/${id}/pay`, cust.token), 409);
+    });
+    await test("daftar pesanan: urutan, filter, pagination, terpisah antar customer", async () => {
+      const all = await orderApi("GET", "", cust.token);
+      expectStatus(all, 200);
+      assert(all.body.meta.total === 2, `harusnya 2 pesanan, dapat ${all.body.meta.total}`);
+      assert(all.body.data[0].id === orders.qris.id && all.body.data[1].id === orders.cod.id, "harusnya terbaru dulu");
+      assert(all.body.data[0].itemCount === 1 && all.body.data[1].itemCount === 3, "itemCount salah");
+      assert(all.body.data[0].paymentStatus === "PAID" && all.body.data[1].paymentMethod === "COD", "info pembayaran salah");
+
+      assert((await orderApi("GET", "?scope=active", cust.token)).body.meta.total === 2, "scope active salah");
+      assert((await orderApi("GET", "?scope=history", cust.token)).body.meta.total === 0, "scope history salah");
+      assert((await orderApi("GET", "?status=AWAITING_RESTAURANT", cust.token)).body.meta.total === 2, "filter status salah");
+      assert((await orderApi("GET", "?status=COMPLETED", cust.token)).body.meta.total === 0, "filter status kosong salah");
+      const p = await orderApi("GET", "?limit=1&page=2", cust.token);
+      assert(p.body.data.length === 1 && p.body.meta.totalPages === 2, "pagination salah");
+      expectStatus(await orderApi("GET", "?status=NGAWUR", cust.token), 400);
+      expectStatus(await orderApi("GET", "?scope=xx", cust.token), 400);
+      expectStatus(await orderApi("GET", "?limit=999", cust.token), 400);
+      expectStatus(await orderApi("GET", "?status=&scope=", cust.token), 200);
+
+      assert((await orderApi("GET", "", cust2.token)).body.meta.total === 0, "pesanan customer lain bocor");
+      expectStatus(await orderApi("GET", `/${orders.cod.id}`, cust2.token), 404);
+      expectStatus(await orderApi("GET", "/999999", cust.token), 404);
+      expectStatus(await orderApi("GET", "/abc", cust.token), 400);
+      expectStatus(await orderApi("GET", ""), 401);
+      expectStatus(await orderApi("GET", "", A.token), 403);
+    });
+    await test("batal: dibayar & restoran belum proses -> refund penuh", async () => {
+      const id = orders.qris.id;
+      expectStatus(await orderApi("POST", `/${id}/cancel`, cust2.token), 404);
+      const r = await orderApi("POST", `/${id}/cancel`, cust.token, { reason: "Salah pesan" });
+      expectStatus(r, 200);
+      const o = r.body.order;
+      assert(o.status === "CANCELLED" && o.cancelReason === "Salah pesan", "status batal salah");
+      assert(o.payment.status === "REFUNDED" && o.payment.refundedAmount === o.payment.amount && o.payment.refundedAt, "refund penuh salah");
+      assert(o.timeline.at(-1).status === "CANCELLED" && o.timeline.at(-1).note.includes("Refund penuh"), "log pembatalan salah");
+      assert(r.body.message.includes("Refund penuh"), "pesan refund salah");
+      expectStatus(await orderApi("POST", `/${id}/cancel`, cust.token), 409);
+      expectStatus(await orderApi("POST", `/${id}/pay`, cust.token), 409);
+    });
+    await test("batal: COD belum diproses -> gak ada pembayaran yang dikembalikan", async () => {
+      const r = await orderApi("POST", `/${orders.cod.id}/cancel`, cust.token);
+      expectStatus(r, 200);
+      assert(r.body.order.status === "CANCELLED" && r.body.order.payment.status === "CANCELLED", "status COD batal salah");
+      assert(r.body.order.payment.refundedAmount === 0, "COD gak boleh ada refund");
+      assert((await orderApi("GET", "?scope=history", cust.token)).body.meta.total === 2, "pesanan batal harusnya masuk riwayat");
+    });
+    await test("batal sebelum bayar -> pembayaran ikut dibatalkan", async () => {
+      await fill(pub.nasi, 1);
+      const made = await co(cust.token, { addressId: addr.campus, paymentMethod: "E_WALLET" });
+      expectStatus(made, 201);
+      const r = await orderApi("POST", `/${made.body.order.id}/cancel`, cust.token);
+      expectStatus(r, 200);
+      assert(r.body.order.payment.status === "CANCELLED" && r.body.order.payment.refundedAmount === 0, "pembayaran harusnya dibatalkan");
+    });
+    await test("batal setelah restoran diterima -> masih refund penuh", async () => {
+      await fill(pub.nasi, 1);
+      const made = (await co(cust.token, { addressId: addr.campus, paymentMethod: "E_WALLET" })).body.order;
+      expectStatus(await orderApi("POST", `/${made.id}/pay`, cust.token), 200);
+      await prisma.order.update({ where: { id: made.id }, data: { status: "ACCEPTED" } });
+      const r = await orderApi("POST", `/${made.id}/cancel`, cust.token);
+      expectStatus(r, 200);
+      assert(r.body.order.payment.status === "REFUNDED" && r.body.order.payment.refundedAmount === made.amounts.total, "ACCEPTED harusnya refund penuh");
+    });
+    await test("batal setelah restoran mulai masak -> boleh, tapi tanpa refund", async () => {
+      await fill(pub.nasi, 1);
+      const made = (await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS" })).body.order;
+      expectStatus(await orderApi("POST", `/${made.id}/pay`, cust.token), 200);
+      await prisma.order.update({ where: { id: made.id }, data: { status: "PREPARING" } }); // simulasi restoran (fitur restoran belum ada)
+      const r = await orderApi("POST", `/${made.id}/cancel`, cust.token, { reason: "Kelamaan" });
+      expectStatus(r, 200);
+      assert(r.body.order.status === "CANCELLED", "harusnya tetap batal");
+      assert(r.body.order.payment.status === "PAID" && r.body.order.payment.refundedAmount === 0, "tanpa refund, pembayaran tetap PAID");
+      assert(r.body.message.includes("Tidak ada refund"), "pesan tanpa refund salah");
+    });
+    await test("batal gak bisa kalau sudah diambil driver / selesai / ditolak", async () => {
+      await fill(pub.nasi, 1);
+      const made = (await co(cust.token, { addressId: addr.campus, paymentMethod: "COD" })).body.order;
+      for (const status of ["PICKED_UP", "ON_THE_WAY", "COMPLETED", "REJECTED"]) {
+        await prisma.order.update({ where: { id: made.id }, data: { status } });
+        const r = await orderApi("POST", `/${made.id}/cancel`, cust.token);
+        assert(r.status === 409, `${status} harusnya 409, dapat ${r.status}`);
+      }
+      const db = await prisma.order.findUnique({ where: { id: made.id } });
+      assert(db.status === "REJECTED", "status berubah padahal batal ditolak");
+    });
+    await test("checkout dobel barengan -> cuma 1 pesanan yang jadi", async () => {
+      await fill(pub.nasi, 1);
+      const before = await prisma.order.count({ where: { customerId: (await prisma.user.findUnique({ where: { email: cust.email } })).id } });
+      const body = { addressId: addr.campus, paymentMethod: "COD" };
+      const [r1, r2] = await Promise.all([co(cust.token, body), co(cust.token, body)]);
+      const statuses = [r1.status, r2.status].sort();
+      assert(statuses[0] === 201 && statuses[1] !== 201, `harusnya satu 201, dapat ${statuses}`);
+      const after = await prisma.order.count({ where: { customerId: (await prisma.user.findUnique({ where: { email: cust.email } })).id } });
+      assert(after - before === 1, `pesanan nambah ${after - before}, harusnya 1`);
+    });
+  } finally {
+    await api("PATCH", "/api/admin/settings", { token: admin.token, json: settingsRestore });
+  }
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
 async function cleanup() {
   const users = await prisma.user.findMany({ where: { email: { endsWith: "@smoke.test" } }, select: { id: true } });
   const ids = users.map((u) => u.id);
+
+  // pesanan dihapus dulu (user yang punya pesanan gak bisa langsung dihapus)
+  await prisma.order.deleteMany({
+    where: { OR: [{ customerId: { in: ids } }, { restaurant: { ownerId: { in: ids } } }] },
+  });
 
   const restaurants = await prisma.restaurant.findMany({
     where: { ownerId: { in: ids } },

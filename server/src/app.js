@@ -8,6 +8,8 @@ const restaurantAdminRoutes = require("./modules/restaurants/restaurant.admin.ro
 const foodCategoryRoutes = require("./modules/foodcategories/foodcategory.routes");
 const foodCategoryAdminRoutes = require("./modules/foodcategories/foodcategory.admin.routes");
 const partnerRoutes = require("./modules/partner/partner.routes");
+const checkoutRoutes = require("./modules/orders/checkout.routes");
+const orderRoutes = require("./modules/orders/order.routes");
 const settingsRoutes = require("./modules/settings/settings.routes");
 const addressRoutes = require("./modules/addresses/address.routes");
 const cartRoutes = require("./modules/cart/cart.routes");
@@ -45,6 +47,8 @@ app.use("/api/menus", menuPublicRoutes);
 app.use("/api/admin/settings", settingsRoutes);
 app.use("/api/addresses", addressRoutes);
 app.use("/api/cart", cartRoutes);
+app.use("/api/checkout", checkoutRoutes);
+app.use("/api/orders", orderRoutes);
 app.use("/api/partner", partnerRoutes);
 
 // harus paling bawah

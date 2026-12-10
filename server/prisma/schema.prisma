@@ -34,6 +34,7 @@ model User {
   restaurant Restaurant?
   addresses  Address[]
   cart       Cart?
+  orders Order[]
 
   @@map("users")
 }
@@ -63,6 +64,7 @@ model Restaurant {
   menus          Menu[]
   foodCategories RestaurantFoodCategory[]
   carts          Cart[]
+  orders Order[]
 
   @@index([status])
   @@map("restaurants")
@@ -127,6 +129,7 @@ model Menu {
 
   variants MenuVariant[]
   cartItems CartItem[]
+  orderItems OrderItem[]
 
   @@index([restaurantId])
   @@index([categoryId])
@@ -230,4 +233,118 @@ model CartItem {
 
   @@index([cartId])
   @@map("cart_items")
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT // menunggu pembayaran
+  AWAITING_RESTAURANT // menunggu konfirmasi restoran
+  ACCEPTED // pesanan diterima
+  REJECTED // pesanan ditolak
+  PREPARING // sedang disiapkan
+  DRIVER_TO_RESTAURANT // driver menuju restoran
+  PICKED_UP // pesanan diambil driver
+  ON_THE_WAY // dalam perjalanan
+  COMPLETED // pesanan selesai
+  CANCELLED // pesanan dibatalkan
+}
+
+enum PaymentMethod {
+  QRIS
+  E_WALLET
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+model Order {
+  id                Int         @id @default(autoincrement())
+  orderCode         String      @unique @map("order_code")
+  customerId        Int         @map("customer_id")
+  customer          User        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  restaurantId      Int         @map("restaurant_id")
+  restaurant        Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  status            OrderStatus
+  restaurantName    String      @map("restaurant_name")
+  // alamat disalin saat checkout, jadi gak ikut berubah kalau alamat aslinya diedit
+  recipientName     String      @map("recipient_name")
+  recipientPhone    String      @map("recipient_phone")
+  deliveryAddress   String      @map("delivery_address")
+  deliveryCity      String?     @map("delivery_city")
+  deliveryLatitude  Float       @map("delivery_latitude")
+  deliveryLongitude Float       @map("delivery_longitude")
+  note              String?
+  distanceKm        Float       @map("distance_km")
+  subtotal          Int
+  shippingFee       Int         @map("shipping_fee")
+  serviceFee        Int         @map("service_fee")
+  total             Int
+  // tarif saat pesanan dibuat, gak ikut berubah kalau admin ganti pengaturan
+  commissionPercent Float       @map("commission_percent")
+  commissionAmount  Int         @map("commission_amount")
+  restaurantEarning Int         @map("restaurant_earning")
+  driverEarning     Int         @map("driver_earning")
+  cancelReason      String?     @map("cancel_reason")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  items   OrderItem[]
+  payment Payment?
+  logs    OrderStatusLog[]
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          Int     @id @default(autoincrement())
+  orderId     Int     @map("order_id")
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuId      Int?    @map("menu_id")
+  menu        Menu?   @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  menuName    String  @map("menu_name")
+  variantName String? @map("variant_name")
+  unitPrice   Int     @map("unit_price") // harga menu + tambahan variasi saat dipesan
+  quantity    Int
+  note        String?
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id             Int           @id @default(autoincrement())
+  orderId        Int           @unique @map("order_id")
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  amount         Int
+  reference      String?
+  paidAt         DateTime?     @map("paid_at")
+  refundedAmount Int           @default(0) @map("refunded_amount")
+  refundedAt     DateTime?     @map("refunded_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("payments")
+}
+
+model OrderStatusLog {
+  id        Int         @id @default(autoincrement())
+  orderId   Int         @map("order_id")
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@map("order_status_logs")
 }
