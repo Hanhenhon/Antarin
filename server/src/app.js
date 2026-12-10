@@ -1,6 +1,8 @@
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
 const prisma = require("./config/db");
 const authRoutes = require("./modules/auth/auth.routes");
 const restaurantRoutes = require("./modules/restaurants/restaurant.routes");
@@ -25,7 +27,18 @@ const errorHandler = require("./middleware/error");
 
 const app = express();
 
+// Rate limit: 5000 request per 15 menit per IP (protective but won't break smoke test)
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5000,
+  message: { message: "Terlalu banyak request, coba lagi 15 menit" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 app.use(cors());
+app.use(helmet());
+app.use(limiter);
 app.use(express.json());
 
 // foto restoran & menu itu publik. folder dokumen (KTP) sengaja TIDAK di-serve
