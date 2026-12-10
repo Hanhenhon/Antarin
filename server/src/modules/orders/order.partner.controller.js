@@ -227,9 +227,22 @@ async function ready(req, res) {
     });
     if (moved.count === 0) throw httpError(409, "Status pesanan baru saja berubah, coba lagi");
 
-    await tx.orderStatusLog.create({
-      data: { orderId: id, status: "READY_FOR_PICKUP", note: "Pesanan siap diambil driver" },
+    // Auto-assign ke driver online pertama (sederhana)
+    const onlineDriver = await tx.driver.findFirst({
+      where: { status: "APPROVED", isActive: true, online: true },
+      orderBy: { id: "asc" },
     });
+    
+    if (onlineDriver) {
+      await tx.driverOrderAssignment.create({
+        data: {
+          orderId: id,
+          driverId: onlineDriver.id,
+          status: "OFFERED",
+          offeredAt: new Date(),
+        },
+      });
+    }
   });
 
   res.json({ message: "Pesanan siap diambil driver", order: formatOrderForRestaurant(await findOwnOrder(id, restaurantId)) });

@@ -13,7 +13,7 @@ router.use(authenticate, authorize("DRIVER"));
 
 router.get("/me", getProfile);
 router.patch("/me", updateProfile);
-router.put("/me/photo", uploadDriverPhoto, checkDriverPhoto, async (req, res) => {
+router.put("/me/photo", uploadDriverPhoto, checkDriverPhoto, async (req, res, next) => {
   try {
     const photo = req.files?.photo?.[0];
     if (!photo) return res.status(400).json({ message: "Foto wajib diunggah" });
@@ -26,11 +26,14 @@ router.put("/me/photo", uploadDriverPhoto, checkDriverPhoto, async (req, res) =>
     const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { email: true } });
     res.json({ driver: { ...driver, email: user.email } });
   } catch (e) {
-    res.status(500).json({ message: "Gagal update foto" });
+    next(e);
   }
 });
 router.put("/me/documents", uploadDriverDocuments, checkDriverDocuments, uploadDocuments);
 router.put("/me/online", loadApprovedDriver, setOnline);
 router.get("/me/status", getStatus);
+
+// delivery routes
+router.use("/orders", require("../delivery/delivery.routes"));
 
 module.exports = router;

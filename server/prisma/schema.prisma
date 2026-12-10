@@ -298,6 +298,8 @@ model Order {
   items   OrderItem[]
   payment Payment?
   logs    OrderStatusLog[]
+  assignment DriverOrderAssignment?
+  deliveryProof DeliveryProof?
 
   @@index([customerId, createdAt])
   @@index([restaurantId, status])
@@ -375,6 +377,8 @@ model Driver {
   updatedAt      DateTime         @updatedAt
 
   documents    DriverDocument[]
+  assignments  DriverOrderAssignment[]
+  deliveryProofs DeliveryProof[]
 
   @@index([status])
   @@index([online])
@@ -394,4 +398,46 @@ model DriverDocument {
 
   @@index([driverId])
   @@map("driver_documents")
+}
+
+enum AssignmentStatus {
+  OFFERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model DriverOrderAssignment {
+  id          Int      @id @default(autoincrement())
+  orderId     Int      @unique @map("order_id")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId    Int      @map("driver_id")
+  driver      Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  status      AssignmentStatus @default(OFFERED)
+  offeredAt   DateTime @default(now()) @map("offered_at")
+  respondedAt DateTime? @map("responded_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([driverId])
+  @@map("driver_order_assignments")
+}
+
+model DeliveryProof {
+  id           Int       @id @default(autoincrement())
+  orderId      Int       @unique @map("order_id")
+  order        Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId     Int       @map("driver_id")
+  driver       Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  fileName     String    @map("file_name")
+  originalName String    @map("original_name")
+  mimeType     String    @map("mime_type")
+  size         Int
+  latitude     Float?    @map("latitude")
+  longitude    Float?    @map("longitude")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([driverId])
+  @@map("delivery_proofs")
 }

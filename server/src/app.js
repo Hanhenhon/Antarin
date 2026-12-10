@@ -15,6 +15,7 @@ const settingsRoutes = require("./modules/settings/settings.routes");
 const addressRoutes = require("./modules/addresses/address.routes");
 const cartRoutes = require("./modules/cart/cart.routes");
 const menuPublicRoutes = require("./modules/menus/menu.public.routes");
+const deliveryRoutes = require("./modules/delivery/delivery.routes");
 const driverRoutes = require("./modules/driver/driver.routes");
 const driverAdminRoutes = require("./modules/driver/driver.admin.routes");
 const errorHandler = require("./middleware/error");

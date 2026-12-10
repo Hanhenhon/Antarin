@@ -1387,6 +1387,54 @@ async function run() {
     expectStatus(r, 200);
     assert(r.body.driver.online === false, "online harus false");
   });
+
+  section("14. Driver: Order Assignment & Delivery");
+  const deliveryApi = (method, url, token, json) => api(method, `/api/driver/orders${url}`, { token, json });
+  const deliverForm = () => fileForm("photo", png(), "proof.png", "image/png");
+
+  await test("driver flow: available, accept, pickup, deliver, proof, complete", async () => {
+    // 1. Driver go online
+    await driverApi("PUT", "/me/online", D.token, { online: true });
+
+    // 2. Buat pesanan sampai READY_FOR_PICKUP
+    await fill(pub.nasi, 1);
+    const o = (await co(cust.token, { addressId: addr.campus, paymentMethod: "COD" })).body.order;
+    // status: PENDING_PAYMENT -> AWAITING_RESTAURANT (karena COD) -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP
+    await partnerOrderApi("POST", `/${o.id}/accept`, A.token);
+    await partnerOrderApi("POST", `/${o.id}/prepare`, A.token);
+    const ready = await partnerOrderApi("POST", `/${o.id}/ready`, A.token);
+    expectStatus(ready, 200);
+
+    // 3. Driver cek pesanan tersedia
+    const avail = await deliveryApi("GET", "/available", D.token);
+    expectStatus(avail, 200);
+    assert(avail.body.orders.length >= 1, "tidak ada pesanan tersedia");
+    
+    // 4. Driver terima
+    const accept = await deliveryApi("POST", `/${o.id}/accept`, D.token);
+    expectStatus(accept, 200);
+    assert(accept.body.assignment.status === "ACCEPTED", "status harus ACCEPTED");
+
+    // 5. Driver pickup
+    const pickup = await deliveryApi("POST", `/${o.id}/pickup`, D.token);
+    expectStatus(pickup, 200);
+    assert(pickup.body.order.status === "PICKED_UP", "status harus PICKED_UP");
+
+    // 6. Driver deliver (GPS)
+    const deliver = await deliveryApi("POST", `/${o.id}/deliver`, D.token, { latitude: -6.34, longitude: 106.73 });
+    expectStatus(deliver, 200);
+    assert(deliver.body.order.status === "ON_THE_WAY", "status harus ON_THE_WAY");
+
+    // 7. Driver upload proof
+    const proof = await api("POST", `/api/driver/orders/${o.id}/proof`, { token: D.token, form: deliverForm() });
+    expectStatus(proof, 200);
+
+    // 8. Driver complete & COD marked PAID
+    const complete = await deliveryApi("POST", `/${o.id}/complete`, D.token);
+    expectStatus(complete, 200);
+    assert(complete.body.order.status === "COMPLETED", "status harus COMPLETED");
+    assert(complete.body.order.paymentStatus === "PAID", "COD harus ditandai PAID");
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
