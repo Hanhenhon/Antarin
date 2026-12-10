@@ -32,6 +32,7 @@ model User {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   restaurant Restaurant?
+  driver     Driver?
   addresses  Address[]
   cart       Cart?
   orders Order[]
@@ -348,4 +349,49 @@ model OrderStatusLog {
 
   @@index([orderId])
   @@map("order_status_logs")
+}
+
+model Driver {
+  id             Int              @id @default(autoincrement())
+  userId         Int              @unique @map("user_id")
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  status         ApprovalStatus   @default(PENDING)
+  vehicleType    String           @default("Motor")
+  plateNumber    String?
+  bankAccount    String?
+  isActive       Boolean          @default(true)
+  photoUrl       String?
+  online         Boolean          @default(false)
+  lastOnline     DateTime?
+  lastOffline    DateTime?
+  approvedBy     Int?
+  approvedAt     DateTime?
+  rejectedBy     Int?
+  rejectedAt     DateTime?
+  rejectedReason String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  documents    DriverDocument[]
+
+  @@index([status])
+  @@index([online])
+  @@map("drivers")
+}
+
+model DriverDocument {
+  id           Int        @id @default(autoincrement())
+  driverId     Int        @map("driver_id")
+  driver       Driver     @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  type         String
+  fileName     String     @map("file_name")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  size         Int
+  createdAt    DateTime   @default(now())
+
+  @@index([driverId])
+  @@map("driver_documents")
 }

@@ -1316,6 +1316,77 @@ async function run() {
     assert(trans.body.data.length >= 1, "transaksi harus muncul");
     assert(trans.body.data[0].customerName, "customerName hilang");
   });
+
+  section("13. Driver: Registration & Approval");
+  const driverApi = (method, url, token, json) => api(method, `/api/driver${url}`, { token, json });
+  const adminDriverApi = (method, url, token) => api(method, `/api/admin/drivers${url}`, { token });
+  const D = { email: mail("driver") };
+
+  await test("driver register: missing doc -> 400, valid -> PENDING", async () => {
+    // minimal 3 dokumen
+    expectStatus(await api("POST", "/api/driver/register", { form: {} }), 400);
+    
+    // valid register
+    const form = new FormData();
+    form.append("name", "Driver Aku");
+    form.append("email", D.email);
+    form.append("password", PASSWORD);
+    form.append("phone", "081234567890");
+    form.append("vehicleType", "Motor");
+    form.append("plateNumber", "B 1234 ABC");
+    form.append("bankAccount", "1234567890");
+    form.append("photo", new Blob([png()], { type: "image/png" }), "driver.png");
+    form.append("documents", new Blob([png()], { type: "image/png" }), "ktp.png");
+    form.append("documents", new Blob([png()], { type: "image/png" }), "sim.png");
+    form.append("documents", new Blob([png()], { type: "image/png" }), "stnk.png");
+
+    const r = await api("POST", "/api/driver/register", { form });
+    expectStatus(r, 201);
+    assert(r.body.driver.status === "PENDING", "status harus PENDING");
+    D.token = r.body.token;
+    D.id = r.body.driver.id;
+  });
+
+  await test("driver login & get profile", async () => {
+    expectStatus(await api("POST", "/api/driver/login", { json: { email: D.email, password: "salah" } }), 401);
+    const r = await api("POST", "/api/driver/login", { json: { email: D.email, password: PASSWORD } });
+    expectStatus(r, 200);
+    D.token = r.body.token;
+
+    const me = await driverApi("GET", "/me", D.token);
+    expectStatus(me, 200);
+    assert(me.body.driver.email === D.email, "email salah");
+    assert(me.body.driver.documents.length === 3, "dokumen kurang");
+  });
+
+  await test("driver online: PENDING driver gak bisa -> 403", async () => {
+    expectStatus(await driverApi("PUT", "/me/online", D.token, { online: true }), 403);
+  });
+
+  await test("admin: list drivers, approve, reject, suspend", async () => {
+    const list = await adminDriverApi("GET", "", admin.token);
+    expectStatus(list, 200);
+    assert(list.body.data.some(d => d.email === D.email), "driver tidak ada di list");
+
+    const detail = await adminDriverApi("GET", `/${D.id}`, admin.token);
+    expectStatus(detail, 200);
+    assert(detail.body.driver.documents.length === 3, "dokumen gak muncul di admin");
+
+    const approve = await adminDriverApi("PATCH", `/${D.id}/approve`, admin.token);
+    expectStatus(approve, 200);
+    assert(approve.body.driver.status === "APPROVED", "status harus APPROVED");
+    expectStatus(await adminDriverApi("PATCH", `/${D.id}/approve`, admin.token), 409);
+  });
+
+  await test("driver online: APPROVED driver bisa toggle", async () => {
+    let r = await driverApi("PUT", "/me/online", D.token, { online: true });
+    expectStatus(r, 200);
+    assert(r.body.driver.online === true, "online harus true");
+
+    r = await driverApi("PUT", "/me/online", D.token, { online: false });
+    expectStatus(r, 200);
+    assert(r.body.driver.online === false, "online harus false");
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
@@ -1336,6 +1407,16 @@ async function cleanup() {
     r.documents.forEach((d) => fs.unlink(path.join(DOCUMENT_DIR, d.fileName), () => {}));
     deleteImage(r.photoUrl);
     r.menus.forEach((m) => deleteImage(m.photoUrl));
+  }
+
+  // hapus file driver (foto & dokumen) sebelum user-nya dihapus
+  const drivers = await prisma.driver.findMany({
+    where: { userId: { in: ids } },
+    include: { documents: true },
+  });
+  for (const d of drivers) {
+    deleteImage(d.photoUrl);
+    d.documents.forEach((doc) => fs.unlink(path.join(DOCUMENT_DIR, doc.fileName), () => {}));
   }
 
   await prisma.user.deleteMany({ where: { id: { in: ids } } });

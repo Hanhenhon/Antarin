@@ -15,6 +15,8 @@ const settingsRoutes = require("./modules/settings/settings.routes");
 const addressRoutes = require("./modules/addresses/address.routes");
 const cartRoutes = require("./modules/cart/cart.routes");
 const menuPublicRoutes = require("./modules/menus/menu.public.routes");
+const driverRoutes = require("./modules/driver/driver.routes");
+const driverAdminRoutes = require("./modules/driver/driver.admin.routes");
 const errorHandler = require("./middleware/error");
 
 const app = express();
@@ -51,6 +53,8 @@ app.use("/api/cart", cartRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/partner", partnerRoutes);
+app.use("/api/driver", driverRoutes);
+app.use("/api/admin/drivers", driverAdminRoutes);
 
 // harus paling bawah
 app.use(errorHandler);
