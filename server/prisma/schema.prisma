@@ -35,8 +35,9 @@ model User {
   driver     Driver?
   addresses  Address[]
   cart       Cart?
-  orders Order[]
+  orders     Order[]
   voucherUsages VoucherUsage[]
+  favorites  UserFavorite[]
 
   @@map("users")
 }
@@ -67,9 +68,24 @@ model Restaurant {
   foodCategories RestaurantFoodCategory[]
   carts          Cart[]
   orders Order[]
+  favorites UserFavorite[]
 
   @@index([status])
   @@map("restaurants")
+}
+
+model UserFavorite {
+  id           Int        @id @default(autoincrement())
+  userId       Int        @map("user_id")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([userId, restaurantId])
+  @@index([userId])
+  @@index([restaurantId])
+  @@map("user_favorites")
 }
 
 model RestaurantDocument {

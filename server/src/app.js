@@ -20,6 +20,7 @@ const driverRoutes = require("./modules/driver/driver.routes");
 const driverAdminRoutes = require("./modules/driver/driver.admin.routes");
 const adminDashboardRoutes = require("./modules/admin/dashboard.routes");
 const voucherRoutes = require("./modules/voucher/voucher.routes");
+const customerRoutes = require("./modules/customer/customer.routes");
 const errorHandler = require("./middleware/error");
 
 const app = express();
@@ -45,6 +46,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/customer", customerRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/admin/restaurants", restaurantAdminRoutes);
 app.use("/api/food-categories", foodCategoryRoutes);

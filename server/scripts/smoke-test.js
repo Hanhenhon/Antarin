@@ -1605,6 +1605,71 @@ async function run() {
     expectStatus(await voucherApi("DELETE", "/" + V.fixedId, admin.token), 404);
     expectStatus(await voucherApi("DELETE", "/abc", admin.token), 400);
   });
+
+  // ---------- customer ----------
+  const customerApi = (method, url, json) => api(method, "/api/customer" + url, { token: cust.token, json });
+
+  await test("customer: ubah profil", async () => {
+    const r = await customerApi("PATCH", "/profile", { name: "Smoke Customer Updated", phone: "081234567890" });
+    expectStatus(r, 200);
+    assert(r.body.user.name === "Smoke Customer Updated", "nama gak berubah");
+    assert(r.body.user.phone === "081234567890", "phone gak berubah");
+  });
+
+  await test("customer: ganti password", async () => {
+    const r = await customerApi("PATCH", "/profile/password", { oldPassword: PASSWORD, newPassword: "barupassword123" });
+    expectStatus(r, 200);
+    assert(r.body.message === "Password berhasil diganti", "pesan salah");
+  });
+
+  await test("customer: ganti password dengan password lama salah", async () => {
+    const r = await customerApi("PATCH", "/profile/password", { oldPassword: "salah123", newPassword: "barupassword123" });
+    expectStatus(r, 400);
+    assert(r.body.message === "Password lama salah", "pesan harus password lama salah");
+  });
+
+  await test("customer: favorite tambah/restaurant tidak ada", async () => {
+    const r = await customerApi("POST", "/favorites/999999");
+    expectStatus(r, 404);
+    assert(r.body.message === "Restoran tidak ditemukan", "pesan salah");
+  });
+
+  await test("customer: favorite tambah/duplikat", async () => {
+    const r1 = await customerApi("POST", "/favorites/" + pub.idA);
+    expectStatus(r1, 201);
+    const r2 = await customerApi("POST", "/favorites/" + pub.idA);
+    expectStatus(r2, 200);
+    assert(r2.body.message === "Restoran sudah ada di favorit", "pesan harus sudah ada di favorit");
+  });
+
+  await test("customer: favorite hapus", async () => {
+    const r = await customerApi("DELETE", "/favorites/" + pub.idA);
+    expectStatus(r, 200);
+  });
+
+  await test("customer: favorite hapus yang tidak ada", async () => {
+    const r = await customerApi("DELETE", "/favorites/" + pub.idA);
+    expectStatus(r, 404);
+  });
+
+  await test("customer: daftar favorit", async () => {
+    await customerApi("POST", "/favorites/" + pub.idB);
+    const r = await customerApi("GET", "/favorites?page=1&limit=10");
+    expectStatus(r, 200);
+    assert(r.body.data.length === 1, "harus 1 favorite");
+    assert(r.body.data[0].id === pub.idB, "favorite harus restoran B");
+    assert(r.body.data[0].name === "Warung Bravo", "nama restaurant salah");
+    assert(r.body.meta.total === 1, "total salah");
+  });
+
+  await test("customer: data homepage", async () => {
+    const r = await api("GET", "/api/customer/home", { token: cust.token });
+    expectStatus(r, 200);
+    assert(r.body.user && r.body.user.id, "user gak ada");
+    assert(r.body.stats.totalOrders >= 0, "stats tidak ada");
+    assert(Array.isArray(r.body.recentOrders), "recentOrders bukan array");
+    assert(Array.isArray(r.body.favorites), "favorites bukan array");
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
