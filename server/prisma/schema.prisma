@@ -241,6 +241,7 @@ enum OrderStatus {
   ACCEPTED // pesanan diterima
   REJECTED // pesanan ditolak
   PREPARING // sedang disiapkan
+  READY_FOR_PICKUP // siap diambil driver
   DRIVER_TO_RESTAURANT // driver menuju restoran
   PICKED_UP // pesanan diambil driver
   ON_THE_WAY // dalam perjalanan

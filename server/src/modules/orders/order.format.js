@@ -4,6 +4,7 @@ const STATUS_LABEL = {
   ACCEPTED: "Pesanan diterima",
   REJECTED: "Pesanan ditolak",
   PREPARING: "Sedang disiapkan",
+  READY_FOR_PICKUP: "Siap diambil driver",
   DRIVER_TO_RESTAURANT: "Driver menuju restoran",
   PICKED_UP: "Pesanan diambil driver",
   ON_THE_WAY: "Dalam perjalanan",
@@ -20,6 +21,7 @@ const orderInclude = {
   payment: true,
   logs: { orderBy: { id: "asc" } },
   restaurant: { select: { photoUrl: true } },
+  customer: { select: { name: true } },
 };
 
 // data buat customer. Komisi & penghasilan driver sengaja gak ikut (urusan internal)

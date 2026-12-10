@@ -1176,6 +1176,114 @@ async function run() {
   } finally {
     await api("PATCH", "/api/admin/settings", { token: admin.token, json: settingsRestore });
   }
+
+  section("11. Partner: Order Management");
+  const partnerOrderApi = (method, url, token, json) => api(method, `/api/partner/orders${url}`, { token, json });
+  const makePaidOrder = async () => {
+    await fill(pub.nasi, 1);
+    const o = (await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS" })).body.order;
+    expectStatus(await api("POST", `/api/orders/${o.id}/pay`, { token: cust.token }), 200);
+    return o;
+  };
+
+  await test("endpoint partner orders: cuma restoran APPROVED pemilik pesanan", async () => {
+    expectStatus(await partnerOrderApi("GET", ""), 401);
+    expectStatus(await partnerOrderApi("GET", "", cust.token), 403);
+    expectStatus(await partnerOrderApi("GET", "", admin.token), 403);
+    // B gak bisa lihat/ubah pesanan milik restoran A
+    const made = await makePaidOrder();
+    const list = await partnerOrderApi("GET", "", B.token);
+    expectStatus(list, 200);
+    assert(!list.body.data.some((o) => o.id === made.id), "pesanan restoran lain bocor");
+    expectStatus(await partnerOrderApi("GET", `/${made.id}`, B.token), 404);
+    expectStatus(await partnerOrderApi("POST", `/${made.id}/accept`, B.token), 404);
+    // id ngaco -> 400
+    expectStatus(await partnerOrderApi("GET", "/abc", A.token), 400);
+  });
+
+  await test("list orders: filter status, scope, pagination, paymentMethod", async () => {
+    const all = await partnerOrderApi("GET", "", A.token);
+    expectStatus(all, 200);
+    assert(all.body.meta.total >= 1, "harusnya ada pesanan masuk");
+    for (const o of all.body.data) {
+      assert(typeof o.customerName === "string", "customerName gak ada");
+      assert(typeof o.itemCount === "number" && typeof o.total === "number", "ringkasan gak lengkap");
+    }
+    assert((await partnerOrderApi("GET", "?status=AWAITING_RESTAURANT", A.token)).status === 200, "filter status gagal");
+    assert((await partnerOrderApi("GET", "?scope=active", A.token)).status === 200, "scope active gagal");
+    assert((await partnerOrderApi("GET", "?scope=history", A.token)).status === 200, "scope history gagal");
+    assert((await partnerOrderApi("GET", "?paymentMethod=QRIS", A.token)).status === 200, "filter paymentMethod gagal");
+    expectStatus(await partnerOrderApi("GET", "?status=NGAWUR", A.token), 400);
+    expectStatus(await partnerOrderApi("GET", "?paymentMethod=BITCOIN", A.token), 400);
+    expectStatus(await partnerOrderApi("GET", "?limit=999", A.token), 400);
+    expectStatus(await partnerOrderApi("GET", "?status=&scope=&paymentMethod=", A.token), 200);
+  });
+
+  await test("accept lalu prepare lalu ready, urutan status dijaga", async () => {
+    const o = await makePaidOrder();
+
+    // detail lengkap
+    const detail = await partnerOrderApi("GET", `/${o.id}`, A.token);
+    expectStatus(detail, 200);
+    const d = detail.body.order;
+    assert(d.customer.address && d.customer.phone, "info pengiriman kurang");
+    assert(d.items.length === 1 && d.items[0].lineTotal > 0, "item pesanan salah");
+    assert(d.payment.status === "PAID", "pembayaran harusnya PAID");
+    assert(!/commission|driverEarning|restaurantEarning/.test(JSON.stringify(d)), "data internal bocor");
+
+    // gak bisa langsung ready / prepare sebelum accept
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/prepare`, A.token), 409);
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/ready`, A.token), 409);
+
+    const accept = await partnerOrderApi("POST", `/${o.id}/accept`, A.token);
+    expectStatus(accept, 200);
+    assert(accept.body.order.status === "ACCEPTED", "status harusnya ACCEPTED");
+    assert(accept.body.order.timeline.length >= 2, `timeline harusnya 2+, dapat ${accept.body.order.timeline.length}`);
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/accept`, A.token), 409); // dobel
+
+    const prepare = await partnerOrderApi("POST", `/${o.id}/prepare`, A.token);
+    expectStatus(prepare, 200);
+    assert(prepare.body.order.status === "PREPARING", "harus PREPARING");
+
+    const ready = await partnerOrderApi("POST", `/${o.id}/ready`, A.token);
+    expectStatus(ready, 200);
+    assert(ready.body.order.status === "READY_FOR_PICKUP", "harus READY_FOR_PICKUP");
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/ready`, A.token), 409); // dobel
+  });
+
+  await test("reject: wajib alasan, QRIS refund penuh otomatis", async () => {
+    const o = await makePaidOrder();
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/reject`, A.token, {}), 400);
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "   " }), 400);
+
+    const r = await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "Bahan habis" });
+    expectStatus(r, 200);
+    assert(r.body.order.status === "REJECTED" && r.body.order.cancelReason === "Bahan habis", "status/alasan salah");
+    assert(r.body.order.payment.status === "REFUNDED", "pembayaran harusnya REFUNDED");
+    assert(r.body.order.payment.refundedAmount === r.body.order.payment.amount, "refund harus penuh");
+    assert(r.body.message.includes("Refund penuh"), "pesan refund salah");
+
+    // customer lihat pesanannya jadi REJECTED + refund
+    const asCust = await api("GET", `/api/orders/${o.id}`, { token: cust.token });
+    assert(asCust.body.order.status === "REJECTED" && asCust.body.order.payment.status === "REFUNDED", "customer gak lihat reject/refund");
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "lagi" }), 409); // dobel
+  });
+
+  await test("reject COD: pembayaran dibatalkan, gak ada refund", async () => {
+    await fill(pub.nasi, 1);
+    const o = (await co(cust.token, { addressId: addr.campus, paymentMethod: "COD" })).body.order;
+    const r = await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "Tutup dadakan" });
+    expectStatus(r, 200);
+    assert(r.body.order.status === "REJECTED", "harus REJECTED");
+    assert(r.body.order.payment.status === "CANCELLED" && r.body.order.payment.refundedAmount === 0, "COD gak boleh refund");
+  });
+
+  await test("accept/reject gak bisa setelah diproses customer (mis. dibatalkan)", async () => {
+    const o = await makePaidOrder();
+    expectStatus(await api("POST", `/api/orders/${o.id}/cancel`, { token: cust.token }), 200); // dibatalkan customer
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/accept`, A.token), 409);
+    expectStatus(await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "x" }), 409);
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")

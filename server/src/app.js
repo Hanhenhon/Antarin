@@ -8,6 +8,7 @@ const restaurantAdminRoutes = require("./modules/restaurants/restaurant.admin.ro
 const foodCategoryRoutes = require("./modules/foodcategories/foodcategory.routes");
 const foodCategoryAdminRoutes = require("./modules/foodcategories/foodcategory.admin.routes");
 const partnerRoutes = require("./modules/partner/partner.routes");
+const partnerOrderRoutes = require("./modules/partner/partnerOrder.routes");
 const checkoutRoutes = require("./modules/orders/checkout.routes");
 const orderRoutes = require("./modules/orders/order.routes");
 const settingsRoutes = require("./modules/settings/settings.routes");
