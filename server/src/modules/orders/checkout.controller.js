@@ -14,8 +14,8 @@ function newOrderCode() {
 
 // rincian biaya sebelum pesanan dibuat (buat halaman checkout)
 async function preview(req, res) {
-  const { addressId } = previewQuerySchema.parse(req.query);
-  const c = await prepareCheckout(prisma, req.user.id, addressId);
+  const { addressId, voucherCode } = previewQuerySchema.parse(req.query);
+  const c = await prepareCheckout(prisma, req.user.id, addressId, voucherCode);
 
   res.json({
     checkout: {
@@ -38,6 +38,12 @@ async function preview(req, res) {
         lineTotal: i.unitPrice * i.quantity,
       })),
       amounts: c.amounts,
+      voucher: c.voucher && {
+        code: c.voucher.code,
+        type: c.voucher.type,
+        value: c.voucher.value,
+        discount: c.discount,
+      },
       paymentMethods: ["QRIS", "E_WALLET", "COD"],
     },
   });
@@ -52,7 +58,7 @@ async function checkout(req, res) {
   for (let attempt = 0; ; attempt++) {
     try {
       order = await prisma.$transaction(async (tx) => {
-        const c = await prepareCheckout(tx, userId, body.addressId);
+        const c = await prepareCheckout(tx, userId, body.addressId, body.voucherCode);
 
         // kosongin keranjang dulu: kalau checkout dobel barengan, yang kedua gagal di sini
         const ids = c.cart.items.map((i) => i.id);
@@ -80,6 +86,9 @@ async function checkout(req, res) {
             shippingFee: c.amounts.shippingFee,
             serviceFee: c.amounts.serviceFee,
             total: c.amounts.total,
+            voucherId: c.voucher?.id ?? null,
+            voucherCode: c.voucher?.code ?? null,
+            discountAmount: c.discount,
             ...c.internal,
           },
         });
@@ -94,6 +103,16 @@ async function checkout(req, res) {
             note: isCod ? "Pesanan dibuat, bayar di tempat (COD)" : "Pesanan dibuat, menunggu pembayaran",
           },
         });
+
+        if (c.voucher) {
+          await tx.voucherUsage.create({
+            data: {
+              voucherId: c.voucher.id,
+              userId,
+              orderId: created.id,
+            },
+          });
+        }
 
         return tx.order.findUnique({ where: { id: created.id }, include: orderInclude });
       });

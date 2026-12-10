@@ -11,6 +11,11 @@ router.post("/login", login);
 // wajib login driver
 router.use(authenticate, authorize("DRIVER"));
 
+router.post("/login", login);
+
+// wajib login driver
+router.use(authenticate, authorize("DRIVER"));
+
 router.get("/me", getProfile);
 router.patch("/me", updateProfile);
 router.put("/me/photo", uploadDriverPhoto, checkDriverPhoto, async (req, res, next) => {
@@ -32,8 +37,7 @@ router.put("/me/photo", uploadDriverPhoto, checkDriverPhoto, async (req, res, ne
 router.put("/me/documents", uploadDriverDocuments, checkDriverDocuments, uploadDocuments);
 router.put("/me/online", loadApprovedDriver, setOnline);
 router.get("/me/status", getStatus);
-
-// delivery routes
+router.use("/earnings", require("./driver.earnings.routes"));
 router.use("/orders", require("../delivery/delivery.routes"));
 
 module.exports = router;

@@ -36,6 +36,7 @@ model User {
   addresses  Address[]
   cart       Cart?
   orders Order[]
+  voucherUsages VoucherUsage[]
 
   @@map("users")
 }
@@ -291,6 +292,9 @@ model Order {
   commissionAmount  Int         @map("commission_amount")
   restaurantEarning Int         @map("restaurant_earning")
   driverEarning     Int         @map("driver_earning")
+  voucherId         Int?        @map("voucher_id")
+  voucherCode       String?     @map("voucher_code")
+  discountAmount    Int         @default(0) @map("discount_amount")
   cancelReason      String?     @map("cancel_reason")
   createdAt         DateTime    @default(now()) @map("created_at")
   updatedAt         DateTime    @updatedAt @map("updated_at")
@@ -298,8 +302,9 @@ model Order {
   items   OrderItem[]
   payment Payment?
   logs    OrderStatusLog[]
-  assignment DriverOrderAssignment?
+  assignments DriverOrderAssignment[]
   deliveryProof DeliveryProof?
+  voucherUsages VoucherUsage[]
 
   @@index([customerId, createdAt])
   @@index([restaurantId, status])
@@ -334,6 +339,8 @@ model Payment {
   paidAt         DateTime?     @map("paid_at")
   refundedAmount Int           @default(0) @map("refunded_amount")
   refundedAt     DateTime?     @map("refunded_at")
+  refundReason   String?       @map("refund_reason")
+  refundedById   Int?          @map("refunded_by_id")
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
@@ -409,7 +416,7 @@ enum AssignmentStatus {
 
 model DriverOrderAssignment {
   id          Int      @id @default(autoincrement())
-  orderId     Int      @unique @map("order_id")
+  orderId     Int      @map("order_id")
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   driverId    Int      @map("driver_id")
   driver      Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
@@ -418,6 +425,7 @@ model DriverOrderAssignment {
   respondedAt DateTime? @map("responded_at")
   createdAt   DateTime @default(now()) @map("created_at")
 
+  @@unique([orderId, driverId])
   @@index([orderId])
   @@index([driverId])
   @@map("driver_order_assignments")
@@ -440,4 +448,53 @@ model DeliveryProof {
   @@index([orderId])
   @@index([driverId])
   @@map("delivery_proofs")
+}
+
+enum VoucherType {
+  PERCENT
+  FIXED
+}
+
+enum VoucherUsageLimit {
+  ONCE_PER_USER
+  UNLIMITED_PER_USER
+}
+
+model Voucher {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @map("code")
+  type         VoucherType @default(PERCENT) @map("type")
+  value        Int      @map("value") // percent (1-100) or fixed amount in rupiah
+  minSubtotal  Int?     @map("min_subtotal")
+  maxDiscount  Int?     @map("max_discount")
+  startAt      DateTime? @map("start_at")
+  endAt        DateTime? @map("end_at")
+  isActive     Boolean  @default(true) @map("is_active")
+  usageLimit   VoucherUsageLimit @default(ONCE_PER_USER) @map("usage_limit")
+  maxUses      Int?     @map("max_uses")
+  createdById  Int?     @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  usages VoucherUsage[]
+
+  @@index([code])
+  @@index([isActive])
+  @@map("vouchers")
+}
+
+model VoucherUsage {
+  id         Int      @id @default(autoincrement())
+  voucherId  Int      @map("voucher_id")
+  voucher    Voucher  @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  userId     Int      @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId    Int      @map("order_id")
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  usedAt     DateTime @default(now()) @map("used_at")
+
+  @@index([voucherId])
+  @@index([userId])
+  @@index([orderId])
+  @@map("voucher_usages")
 }

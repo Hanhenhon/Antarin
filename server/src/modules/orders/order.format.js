@@ -57,9 +57,11 @@ function formatOrder(o) {
       subtotal: o.subtotal,
       shippingFee: o.shippingFee,
       serviceFee: o.serviceFee,
+      discount: o.discountAmount ?? 0,
       total: o.total,
       distanceKm: o.distanceKm,
     },
+    voucher: o.voucherCode ? { code: o.voucherCode, discount: o.discountAmount ?? 0 } : null,
     payment: o.payment && {
       method: o.payment.method,
       status: o.payment.status,

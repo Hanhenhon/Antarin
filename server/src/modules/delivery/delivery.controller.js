@@ -28,21 +28,23 @@ async function offerToNextDriver(tx, orderId, excludeDriverIds = []) {
 
   if (!driver) return null;
 
-  return tx.driverOrderAssignment.create({
-    data: { orderId, driverId: driver.id, status: "OFFERED", offeredAt: new Date() },
+  return tx.driverOrderAssignment.upsert({
+    where: { orderId_driverId: { orderId, driverId: driver.id } },
+    create: { orderId, driverId: driver.id, status: "OFFERED", offeredAt: new Date() },
+    update: { status: "OFFERED", offeredAt: new Date(), respondedAt: null },
   });
 }
 
 async function getAvailableOrders(req, res) {
   const driverId = req.driver.id;
 
-  // pesanan yang sudah siap diambil: sudah ditawarkan ke driver ini, atau masih belum ada yang pegang
+  // pesanan yang sudah siap diambil: sudah ditawarkan ke driver ini, atau belum ada yang pegang
   const orders = await prisma.order.findMany({
     where: {
       status: "READY_FOR_PICKUP",
       OR: [
-        { assignment: { driverId, status: "OFFERED" } },
-        { assignment: null },
+        { assignments: { some: { driverId, status: "OFFERED" } } },
+        { assignments: { none: {} } },
       ],
     },
     include: {
@@ -63,20 +65,24 @@ async function acceptOrder(req, res) {
   const order = await prisma.order.findFirst({ where: { id: orderId, status: "READY_FOR_PICKUP" } });
   if (!order) throw httpError(404, "Pesanan tidak tersedia");
 
-  const existing = await prisma.driverOrderAssignment.findFirst({ where: { orderId } });
-
-  if (existing && existing.driverId !== driverId) {
+  // kalau order sudah dipakai driver lain, jangan bisa diambil lagi
+  const taken = await prisma.driverOrderAssignment.findFirst({
+    where: { orderId, status: "ACCEPTED" },
+  });
+  if (taken && taken.driverId !== driverId) {
     throw httpError(409, "Pesanan sudah dipegang driver lain");
   }
 
+  const mine = await prisma.driverOrderAssignment.findFirst({ where: { orderId, driverId } });
+
   await prisma.$transaction(async (tx) => {
-    if (!existing) {
+    if (!mine) {
       await tx.driverOrderAssignment.create({
         data: { orderId, driverId, status: "ACCEPTED", offeredAt: new Date(), respondedAt: new Date() },
       });
-    } else if (existing.status === "OFFERED") {
+    } else if (mine.status === "OFFERED") {
       await tx.driverOrderAssignment.update({
-        where: { id: existing.id },
+        where: { id: mine.id },
         data: { status: "ACCEPTED", respondedAt: new Date() },
       });
     } else {

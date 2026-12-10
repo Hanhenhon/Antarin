@@ -1435,6 +1435,176 @@ async function run() {
     assert(complete.body.order.status === "COMPLETED", "status harus COMPLETED");
     assert(complete.body.order.paymentStatus === "PAID", "COD harus ditandai PAID");
   });
+  section("15. Driver Earnings & Admin Dashboard");
+  await test("driver earnings: summary", async () => {
+    const sum = await api("GET", "/api/driver/earnings/summary", { token: D.token });
+    expectStatus(sum, 200);
+    assert(typeof sum.body.totals.totalEarning === "number", "totalEarning harus angka");
+    assert(sum.body.totals.totalDeliveries >= 1, "harusnya ada delivery");
+  });
+
+  await test("admin dashboard: summary, users, restaurants, drivers, transactions", async () => {
+    const sum = await api("GET", "/api/admin/dashboard/summary", { token: admin.token });
+    expectStatus(sum, 200);
+    assert(sum.body.finance.gmv >= 0, "gmv");
+    const users = await api("GET", "/api/admin/dashboard/users?role=DRIVER", { token: admin.token });
+    expectStatus(users, 200);
+    assert(users.body.data.length >= 1, "driver user ada");
+    const rest = await api("GET", "/api/admin/dashboard/restaurants", { token: admin.token });
+    expectStatus(rest, 200);
+    assert(rest.body.data.length >= 1, "restoran ada");
+    const drivers = await api("GET", "/api/admin/dashboard/drivers", { token: admin.token });
+    expectStatus(drivers, 200);
+    assert(drivers.body.data.length >= 1, "driver ada");
+    const trans = await api("GET", "/api/admin/dashboard/transactions", { token: admin.token });
+    expectStatus(trans, 200);
+    assert(trans.body.data.length >= 1, "transaksi ada");
+  });
+  section("16. Voucher & Promo");
+  const voucherApi = (method, url, token, json) => api(method, "/api/admin/vouchers" + url, { token, json });
+  const V = { code: "SMOKE" + RUN.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) };
+
+  await test("admin voucher: hanya admin yang boleh akses", async () => {
+    expectStatus(await voucherApi("GET", ""), 401);
+    expectStatus(await voucherApi("GET", "", cust.token), 403);
+    expectStatus(await voucherApi("GET", "", A.token), 403);
+    expectStatus(await voucherApi("GET", "", admin.token), 200);
+  });
+
+  await test("admin voucher: buat voucher valid", async () => {
+    const r = await voucherApi("POST", "", admin.token, {
+      code: V.code,
+      type: "PERCENT",
+      value: 10,
+      minSubtotal: 10000,
+      maxDiscount: 5000,
+      isActive: true,
+      usageLimit: "ONCE_PER_USER",
+    });
+    expectStatus(r, 201);
+    assert(r.body.voucher.code === V.code && r.body.voucher.value === 10, "voucher salah");
+    V.id = r.body.voucher.id;
+  });
+
+  await test("admin voucher: data ngaco -> 400, kode dobel -> 409", async () => {
+    for (const bad of [
+      { code: "ab", type: "PERCENT", value: 10 },
+      { code: "lower case!", type: "PERCENT", value: 10 },
+      { code: "X1", type: "PERCENT", value: 0 },
+      { code: "X1", type: "PERCENT", value: 150 },
+      { code: "X1", type: "NGGAWUR", value: 10 },
+      { code: "X1", type: "PERCENT", value: "abc" },
+    ]) {
+      const r = await voucherApi("POST", "", admin.token, bad);
+      assert(r.status === 400, JSON.stringify(bad) + " harusnya 400, dapat " + r.status);
+    }
+    expectStatus(await voucherApi("POST", "", admin.token, { code: V.code, type: "PERCENT", value: 10 }), 409);
+  });
+
+  await test("admin voucher: list, update, toggle, delete", async () => {
+    const list = await voucherApi("GET", "?search=" + V.code, admin.token);
+    expectStatus(list, 200);
+    assert(list.body.data.length === 1, "harus 1 voucher");
+    assert(list.body.data[0].usedCount === 0, "usedCount awal 0");
+
+    const upd = await voucherApi("PATCH", "/" + V.id, admin.token, {
+      code: V.code,
+      type: "PERCENT",
+      value: 20,
+      minSubtotal: 5000,
+      isActive: true,
+      usageLimit: "ONCE_PER_USER",
+    });
+    expectStatus(upd, 200);
+    assert(upd.body.voucher.value === 20, "value gak berubah");
+
+    const toggle = await voucherApi("PATCH", "/" + V.id + "/toggle", admin.token);
+    expectStatus(toggle, 200);
+    assert(toggle.body.voucher.isActive === false, "toggle harus nonaktif");
+
+    expectStatus(await voucherApi("PATCH", "/999999/toggle", admin.token), 404);
+    expectStatus(await voucherApi("PATCH", "/abc/toggle", admin.token), 400);
+  });
+
+  await test("checkout: kode voucher ngak -> 404", async () => {
+    await fill(pub.nasi, 1);
+    const r = await api("GET", "/api/checkout/preview?voucherCode=NGGAWURXYZ", { token: cust.token });
+    expectStatus(r, 404);
+    expectStatus(await co(cust.token, { addressId: addr.campus, paymentMethod: "COD", voucherCode: "NGGAWURXYZ" }), 404);
+  });
+
+  await test("checkout: voucher nonaktif -> 404", async () => {
+    await fill(pub.nasi, 1);
+    const r = await api("GET", "/api/checkout/preview?voucherCode=" + V.code, { token: cust.token });
+    expectStatus(r, 404);
+  });
+
+  await test("checkout: voucher dipakai, diskon masuk ke total", async () => {
+    // aktifkan lagi vouchernya
+    await voucherApi("PATCH", "/" + V.id + "/toggle", admin.token);
+    const fixed = V.code + "FIX";
+    const cr = await voucherApi("POST", "", admin.token, { code: fixed, type: "FIXED", value: 3000, minSubtotal: 0, isActive: true, usageLimit: "ONCE_PER_USER" });
+    expectStatus(cr, 201);
+    V.fixedId = cr.body.voucher.id;
+
+    await fill(pub.nasi, 1); // subtotal 25000
+    const prev = await api("GET", "/api/checkout/preview?voucherCode=" + fixed, { token: cust.token });
+    expectStatus(prev, 200);
+    const c = prev.body.checkout;
+    assert(c.amounts.discount === 3000, "diskon harus 3000, dapat " + c.amounts.discount);
+    assert(c.amounts.total === c.amounts.subtotal + c.amounts.shippingFee + c.amounts.serviceFee - 3000, "total salah");
+    assert(c.voucher && c.voucher.code === fixed, "info voucher hilang");
+
+    const co1 = await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS", voucherCode: fixed });
+    expectStatus(co1, 201);
+    const o = co1.body.order;
+    assert(o.amounts.discount === 3000, "diskon di pesanan salah");
+    assert(o.voucher && o.voucher.code === fixed, "voucher di pesanan hilang");
+    assert(o.payment.amount === o.amounts.total, "payment gak sama total");
+    V.usedOrderId = o.id;
+
+    // voucher tercatat terpakai
+    const list = await voucherApi("GET", "?search=" + fixed, admin.token);
+    assert(list.body.data[0].usedCount === 1, "usedCount harus 1");
+  });
+
+  await test("checkout: voucher sekali per user -> dipakai lagi ditolak", async () => {
+    await fill(pub.nasi, 1);
+    const r = await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS", voucherCode: V.code + "FIX" });
+    expectStatus(r, 409);
+    assert(r.body.code === "VOUCHER_ALREADY_USED", "kode harus VOUCHER_ALREADY_USED");
+  });
+
+  await test("checkout: min subtotal & kode kedaluwarsa ditolak", async () => {
+    const minCode = V.code + "MIN";
+    await voucherApi("POST", "", admin.token, { code: minCode, type: "PERCENT", value: 50, minSubtotal: 999999, isActive: true, usageLimit: "UNLIMITED_PER_USER" });
+    await fill(pub.nasi, 1); // subtotal 25000 < 999999
+    const r = await api("GET", "/api/checkout/preview?voucherCode=" + minCode, { token: cust.token });
+    expectStatus(r, 409);
+    assert(r.body.code === "VOUCHER_MIN_SUBTOTAL", "kode harus VOUCHER_MIN_SUBTOTAL");
+
+    const expCode = V.code + "EXP";
+    await voucherApi("POST", "", admin.token, {
+      code: expCode,
+      type: "PERCENT",
+      value: 10,
+      minSubtotal: 0,
+      isActive: true,
+      usageLimit: "UNLIMITED_PER_USER",
+      startAt: "2020-01-01",
+      endAt: "2020-12-31",
+    });
+    await fill(pub.nasi, 1);
+    const e = await api("GET", "/api/checkout/preview?voucherCode=" + expCode, { token: cust.token });
+    expectStatus(e, 409);
+    assert(e.body.code === "VOUCHER_EXPIRED", "kode harus VOUCHER_EXPIRED");
+  });
+
+  await test("admin voucher: hapus voucher", async () => {
+    expectStatus(await voucherApi("DELETE", "/" + V.fixedId, admin.token), 200);
+    expectStatus(await voucherApi("DELETE", "/" + V.fixedId, admin.token), 404);
+    expectStatus(await voucherApi("DELETE", "/abc", admin.token), 400);
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")

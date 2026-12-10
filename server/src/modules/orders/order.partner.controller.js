@@ -90,9 +90,11 @@ function formatOrderForRestaurant(o) {
       subtotal: o.subtotal,
       shippingFee: o.shippingFee,
       serviceFee: o.serviceFee,
+      discount: o.discountAmount ?? 0,
       total: o.total,
       distanceKm: o.distanceKm,
     },
+    voucher: o.voucherCode ? { code: o.voucherCode, discount: o.discountAmount ?? 0 } : null,
     payment: o.payment && {
       method: o.payment.method,
       status: o.payment.status,
@@ -232,15 +234,12 @@ async function ready(req, res) {
       where: { status: "APPROVED", isActive: true, online: true },
       orderBy: { id: "asc" },
     });
-    
+
     if (onlineDriver) {
-      await tx.driverOrderAssignment.create({
-        data: {
-          orderId: id,
-          driverId: onlineDriver.id,
-          status: "OFFERED",
-          offeredAt: new Date(),
-        },
+      await tx.driverOrderAssignment.upsert({
+        where: { orderId_driverId: { orderId: id, driverId: onlineDriver.id } },
+        create: { orderId: id, driverId: onlineDriver.id, status: "OFFERED", offeredAt: new Date() },
+        update: { status: "OFFERED", offeredAt: new Date(), respondedAt: null },
       });
     }
   });

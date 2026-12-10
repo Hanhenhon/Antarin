@@ -9,9 +9,55 @@ function httpError(status, message, extra) {
   return err;
 }
 
+async function validateVoucher(db, userId, code, subtotal) {
+  const voucher = await db.voucher.findUnique({ where: { code } });
+  if (!voucher || !voucher.isActive) {
+    throw httpError(404, "Voucher tidak ditemukan atau tidak aktif", { code: "VOUCHER_INVALID" });
+  }
+
+  const now = new Date();
+  if (voucher.startAt && now < voucher.startAt) {
+    throw httpError(409, "Voucher belum berlaku", { code: "VOUCHER_NOT_STARTED" });
+  }
+  if (voucher.endAt && now > voucher.endAt) {
+    throw httpError(409, "Voucher sudah kedaluwarsa", { code: "VOUCHER_EXPIRED" });
+  }
+  if (subtotal < voucher.minSubtotal) {
+    throw httpError(409, `Minimal belanja ${voucher.minSubtotal}`, { code: "VOUCHER_MIN_SUBTOTAL" });
+  }
+
+  // total pemakaian global
+  if (voucher.maxUses) {
+    const totalUsage = await db.voucherUsage.count({ where: { voucherId: voucher.id } });
+    if (totalUsage >= voucher.maxUses) {
+      throw httpError(409, "Kuota voucher sudah habis", { code: "VOUCHER_QUOTA_EXCEEDED" });
+    }
+  }
+
+  // pemakaian per user
+  if (voucher.usageLimit === "ONCE_PER_USER") {
+    const myUsage = await db.voucherUsage.count({ where: { voucherId: voucher.id, userId } });
+    if (myUsage > 0) {
+      throw httpError(409, "Voucher sudah pernah dipakai", { code: "VOUCHER_ALREADY_USED" });
+    }
+  }
+
+  // hitung diskon
+  let discount = 0;
+  if (voucher.type === "PERCENT") {
+    discount = Math.round((subtotal * voucher.value) / 100);
+    if (voucher.maxDiscount) discount = Math.min(discount, voucher.maxDiscount);
+  } else {
+    discount = voucher.value;
+  }
+  if (discount > subtotal) discount = subtotal;
+
+  return { voucher, discount };
+}
+
 // cek keranjang + alamat, lalu hitung semua biaya. Harga SELALU diambil dari database, bukan dari client.
 // db = prisma biasa, atau tx kalau dipanggil dari dalam transaksi
-async function prepareCheckout(db, userId, addressId) {
+async function prepareCheckout(db, userId, addressId, voucherCode) {
   const cart = await db.cart.findUnique({
     where: { userId },
     include: {
@@ -78,6 +124,16 @@ async function prepareCheckout(db, userId, addressId) {
   const distance = distanceKm(r.latitude, r.longitude, address.latitude, address.longitude);
   const shippingFee = Math.round(distance * settings.shippingRatePerKm);
   const serviceFee = settings.serviceFee;
+
+  let voucher = null;
+  let discount = 0;
+  if (voucherCode) {
+    const result = await validateVoucher(db, userId, voucherCode, subtotal);
+    voucher = result.voucher;
+    discount = result.discount;
+  }
+
+  const total = subtotal + shippingFee + serviceFee - discount;
   const commissionAmount = Math.round((subtotal * settings.commissionPercent) / 100);
 
   return {
@@ -85,7 +141,16 @@ async function prepareCheckout(db, userId, addressId) {
     restaurant: r,
     address,
     items,
-    amounts: { subtotal, distanceKm: distance, shippingFee, serviceFee, total: subtotal + shippingFee + serviceFee },
+    voucher,
+    discount,
+    amounts: {
+      subtotal,
+      distanceKm: distance,
+      shippingFee,
+      serviceFee,
+      discount,
+      total,
+    },
     // data internal yang disimpan di pesanan, gak ditampilin ke customer
     internal: {
       commissionPercent: settings.commissionPercent,
@@ -96,4 +161,4 @@ async function prepareCheckout(db, userId, addressId) {
   };
 }
 
-module.exports = { prepareCheckout, httpError };
+module.exports = { prepareCheckout, validateVoucher, httpError };
