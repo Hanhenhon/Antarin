@@ -1284,6 +1284,38 @@ async function run() {
     expectStatus(await partnerOrderApi("POST", `/${o.id}/accept`, A.token), 409);
     expectStatus(await partnerOrderApi("POST", `/${o.id}/reject`, A.token, { reason: "x" }), 409);
   });
+
+  section("12. Partner: Dashboard");
+  const dashApi = (method, url, token, query = "") => api(method, `/api/partner/dashboard${url}${query}`, { token });
+  await test("dashboard: summary, sales, transactions", async () => {
+    // pastikan ada pesanan completed
+    await fill(pub.nasi, 1);
+    const o = (await co(cust.token, { addressId: addr.campus, paymentMethod: "QRIS" })).body.order;
+    await api("POST", `/api/orders/${o.id}/pay`, { token: cust.token });
+    await partnerOrderApi("POST", `/${o.id}/accept`, A.token);
+    await partnerOrderApi("POST", `/${o.id}/prepare`, A.token);
+    await partnerOrderApi("POST", `/${o.id}/ready`, A.token);
+    // driver flow belum ada, kita simulasi completed manual
+    await prisma.order.update({ where: { id: o.id }, data: { status: "COMPLETED" } });
+
+    // summary
+    const summary = await dashApi("GET", "/summary", A.token);
+    expectStatus(summary, 200);
+    assert(summary.body.totals.totalOrders >= 1, "totalOrders salah");
+    assert(summary.body.totals.netEarning > 0, "earning harus positif");
+
+    // sales (daily chart)
+    const sales = await dashApi("GET", "/sales", A.token);
+    expectStatus(sales, 200);
+    assert(Array.isArray(sales.body.data) && sales.body.data.length >= 1, "sales data harus ada");
+    assert(sales.body.data.some(d => d.orders === 0), "hari tanpa order harusnya punya nilai 0");
+
+    // transactions
+    const trans = await dashApi("GET", "/transactions", A.token);
+    expectStatus(trans, 200);
+    assert(trans.body.data.length >= 1, "transaksi harus muncul");
+    assert(trans.body.data[0].customerName, "customerName hilang");
+  });
 }
 
 // hapus semua data tes (user @smoke.test, file KTP & foto, kategori "Smoke ...")
