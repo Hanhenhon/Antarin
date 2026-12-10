@@ -1,0 +1,516 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  RESTAURANT
+  DRIVER
+  ADMIN
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  phone        String?
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  restaurant Restaurant?
+  driver     Driver?
+  addresses  Address[]
+  cart       Cart?
+  orders     Order[]
+  voucherUsages VoucherUsage[]
+  favorites  UserFavorite[]
+
+  @@map("users")
+}
+
+model Restaurant {
+  id              Int            @id @default(autoincrement())
+  ownerId         Int            @unique @map("owner_id")
+  owner           User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  address         String
+  phone           String
+  photoUrl        String?        @map("photo_url")
+  city            String?
+  latitude        Float?
+  longitude       Float?
+  status          ApprovalStatus @default(PENDING)
+  rejectionReason String?        @map("rejection_reason")
+  reviewedById    Int?           @map("reviewed_by_id")
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  documents      RestaurantDocument[]
+  operatingHours OperatingHour[]
+  menuCategories MenuCategory[]
+  menus          Menu[]
+  foodCategories RestaurantFoodCategory[]
+  carts          Cart[]
+  orders Order[]
+  favorites UserFavorite[]
+
+  @@index([status])
+  @@map("restaurants")
+}
+
+model UserFavorite {
+  id           Int        @id @default(autoincrement())
+  userId       Int        @map("user_id")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([userId, restaurantId])
+  @@index([userId])
+  @@index([restaurantId])
+  @@map("user_favorites")
+}
+
+model RestaurantDocument {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  type         String     @default("KTP")
+  fileName     String     @map("file_name")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  size         Int
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([restaurantId])
+  @@map("restaurant_documents")
+}
+
+model OperatingHour {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  dayOfWeek    Int        @map("day_of_week") // 0 = Minggu ... 6 = Sabtu
+  isClosed     Boolean    @default(false) @map("is_closed")
+  openTime     String?    @map("open_time") // format "HH:mm"
+  closeTime    String?    @map("close_time")
+
+  @@unique([restaurantId, dayOfWeek])
+  @@map("operating_hours")
+}
+
+model MenuCategory {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int        @map("restaurant_id")
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  sortOrder    Int        @default(0) @map("sort_order")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  menus Menu[]
+
+  @@unique([restaurantId, name])
+  @@map("menu_categories")
+}
+
+model Menu {
+  id           Int           @id @default(autoincrement())
+  restaurantId Int           @map("restaurant_id")
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  categoryId   Int?          @map("category_id")
+  category     MenuCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name         String
+  description  String?
+  price        Int // dalam rupiah
+  photoUrl     String?       @map("photo_url")
+  isAvailable  Boolean       @default(true) @map("is_available")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  variants MenuVariant[]
+  cartItems CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@index([categoryId])
+  @@map("menus")
+}
+
+model MenuVariant {
+  id          Int      @id @default(autoincrement())
+  menuId      Int      @map("menu_id")
+  menu        Menu     @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  name        String
+  extraPrice  Int      @default(0) @map("extra_price") // tambahan harga dalam rupiah
+  isAvailable Boolean  @default(true) @map("is_available")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  cartItems CartItem[]
+
+  @@index([menuId])
+  @@map("menu_variants")
+}
+
+model FoodCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  restaurants RestaurantFoodCategory[]
+
+  @@map("food_categories")
+}
+
+model RestaurantFoodCategory {
+  restaurantId   Int          @map("restaurant_id")
+  restaurant     Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  foodCategoryId Int          @map("food_category_id")
+  foodCategory   FoodCategory @relation(fields: [foodCategoryId], references: [id], onDelete: Cascade)
+
+  @@id([restaurantId, foodCategoryId])
+  @@index([foodCategoryId])
+  @@map("restaurant_food_categories")
+}
+
+// pengaturan platform: cuma 1 baris (id = 1), diatur admin
+model PlatformSetting {
+  id                Int      @id @default(1)
+  commissionPercent Float    @default(10) @map("commission_percent") // % dari subtotal makanan
+  serviceFee        Int      @default(2000) @map("service_fee") // rupiah per pesanan
+  shippingRatePerKm Int      @default(3000) @map("shipping_rate_per_km") // rupiah
+  driverRatePerKm   Int      @default(2000) @map("driver_rate_per_km") // rupiah
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model Address {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label         String
+  recipientName String   @map("recipient_name")
+  phone         String
+  fullAddress   String   @map("full_address")
+  city          String?
+  note          String?
+  latitude      Float
+  longitude     Float
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+model Cart {
+  id           Int         @id @default(autoincrement())
+  userId       Int         @unique @map("user_id")
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId Int?        @map("restaurant_id")
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        Int          @id @default(autoincrement())
+  cartId    Int          @map("cart_id")
+  cart      Cart         @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  menuId    Int          @map("menu_id")
+  menu      Menu         @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  variantId Int?         @map("variant_id")
+  variant   MenuVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int
+  note      String?
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT // menunggu pembayaran
+  AWAITING_RESTAURANT // menunggu konfirmasi restoran
+  ACCEPTED // pesanan diterima
+  REJECTED // pesanan ditolak
+  PREPARING // sedang disiapkan
+  READY_FOR_PICKUP // siap diambil driver
+  DRIVER_TO_RESTAURANT // driver menuju restoran
+  PICKED_UP // pesanan diambil driver
+  ON_THE_WAY // dalam perjalanan
+  COMPLETED // pesanan selesai
+  CANCELLED // pesanan dibatalkan
+}
+
+enum PaymentMethod {
+  QRIS
+  E_WALLET
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+model Order {
+  id                Int         @id @default(autoincrement())
+  orderCode         String      @unique @map("order_code")
+  customerId        Int         @map("customer_id")
+  customer          User        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  restaurantId      Int         @map("restaurant_id")
+  restaurant        Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  status            OrderStatus
+  restaurantName    String      @map("restaurant_name")
+  // alamat disalin saat checkout, jadi gak ikut berubah kalau alamat aslinya diedit
+  recipientName     String      @map("recipient_name")
+  recipientPhone    String      @map("recipient_phone")
+  deliveryAddress   String      @map("delivery_address")
+  deliveryCity      String?     @map("delivery_city")
+  deliveryLatitude  Float       @map("delivery_latitude")
+  deliveryLongitude Float       @map("delivery_longitude")
+  note              String?
+  distanceKm        Float       @map("distance_km")
+  subtotal          Int
+  shippingFee       Int         @map("shipping_fee")
+  serviceFee        Int         @map("service_fee")
+  total             Int
+  // tarif saat pesanan dibuat, gak ikut berubah kalau admin ganti pengaturan
+  commissionPercent Float       @map("commission_percent")
+  commissionAmount  Int         @map("commission_amount")
+  restaurantEarning Int         @map("restaurant_earning")
+  driverEarning     Int         @map("driver_earning")
+  voucherId         Int?        @map("voucher_id")
+  voucherCode       String?     @map("voucher_code")
+  discountAmount    Int         @default(0) @map("discount_amount")
+  cancelReason      String?     @map("cancel_reason")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  items   OrderItem[]
+  payment Payment?
+  logs    OrderStatusLog[]
+  assignments DriverOrderAssignment[]
+  deliveryProof DeliveryProof?
+  voucherUsages VoucherUsage[]
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          Int     @id @default(autoincrement())
+  orderId     Int     @map("order_id")
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuId      Int?    @map("menu_id")
+  menu        Menu?   @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  menuName    String  @map("menu_name")
+  variantName String? @map("variant_name")
+  unitPrice   Int     @map("unit_price") // harga menu + tambahan variasi saat dipesan
+  quantity    Int
+  note        String?
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id             Int           @id @default(autoincrement())
+  orderId        Int           @unique @map("order_id")
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  amount         Int
+  reference      String?
+  paidAt         DateTime?     @map("paid_at")
+  refundedAmount Int           @default(0) @map("refunded_amount")
+  refundedAt     DateTime?     @map("refunded_at")
+  refundReason   String?       @map("refund_reason")
+  refundedById   Int?          @map("refunded_by_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("payments")
+}
+
+model OrderStatusLog {
+  id        Int         @id @default(autoincrement())
+  orderId   Int         @map("order_id")
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@map("order_status_logs")
+}
+
+model Driver {
+  id             Int              @id @default(autoincrement())
+  userId         Int              @unique @map("user_id")
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  status         ApprovalStatus   @default(PENDING)
+  vehicleType    String           @default("Motor")
+  plateNumber    String?
+  bankAccount    String?
+  isActive       Boolean          @default(true)
+  photoUrl       String?
+  online         Boolean          @default(false)
+  lastOnline     DateTime?
+  lastOffline    DateTime?
+  approvedBy     Int?
+  approvedAt     DateTime?
+  rejectedBy     Int?
+  rejectedAt     DateTime?
+  rejectedReason String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  documents    DriverDocument[]
+  assignments  DriverOrderAssignment[]
+  deliveryProofs DeliveryProof[]
+
+  @@index([status])
+  @@index([online])
+  @@map("drivers")
+}
+
+model DriverDocument {
+  id           Int        @id @default(autoincrement())
+  driverId     Int        @map("driver_id")
+  driver       Driver     @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  type         String
+  fileName     String     @map("file_name")
+  originalName String     @map("original_name")
+  mimeType     String     @map("mime_type")
+  size         Int
+  createdAt    DateTime   @default(now())
+
+  @@index([driverId])
+  @@map("driver_documents")
+}
+
+enum AssignmentStatus {
+  OFFERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model DriverOrderAssignment {
+  id          Int      @id @default(autoincrement())
+  orderId     Int      @map("order_id")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId    Int      @map("driver_id")
+  driver      Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  status      AssignmentStatus @default(OFFERED)
+  offeredAt   DateTime @default(now()) @map("offered_at")
+  respondedAt DateTime? @map("responded_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([orderId, driverId])
+  @@index([orderId])
+  @@index([driverId])
+  @@map("driver_order_assignments")
+}
+
+model DeliveryProof {
+  id           Int       @id @default(autoincrement())
+  orderId      Int       @unique @map("order_id")
+  order        Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driverId     Int       @map("driver_id")
+  driver       Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  fileName     String    @map("file_name")
+  originalName String    @map("original_name")
+  mimeType     String    @map("mime_type")
+  size         Int
+  latitude     Float?    @map("latitude")
+  longitude    Float?    @map("longitude")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([driverId])
+  @@map("delivery_proofs")
+}
+
+enum VoucherType {
+  PERCENT
+  FIXED
+}
+
+enum VoucherUsageLimit {
+  ONCE_PER_USER
+  UNLIMITED_PER_USER
+}
+
+model Voucher {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @map("code")
+  type         VoucherType @default(PERCENT) @map("type")
+  value        Int      @map("value") // percent (1-100) or fixed amount in rupiah
+  minSubtotal  Int?     @map("min_subtotal")
+  maxDiscount  Int?     @map("max_discount")
+  startAt      DateTime? @map("start_at")
+  endAt        DateTime? @map("end_at")
+  isActive     Boolean  @default(true) @map("is_active")
+  usageLimit   VoucherUsageLimit @default(ONCE_PER_USER) @map("usage_limit")
+  maxUses      Int?     @map("max_uses")
+  createdById  Int?     @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  usages VoucherUsage[]
+
+  @@index([code])
+  @@index([isActive])
+  @@map("vouchers")
+}
+
+model VoucherUsage {
+  id         Int      @id @default(autoincrement())
+  voucherId  Int      @map("voucher_id")
+  voucher    Voucher  @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  userId     Int      @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId    Int      @map("order_id")
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  usedAt     DateTime @default(now()) @map("used_at")
+
+  @@index([voucherId])
+  @@index([userId])
+  @@index([orderId])
+  @@map("voucher_usages")
+}
