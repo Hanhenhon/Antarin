@@ -1,0 +1,118 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth'
+import { User, Store, Bike, Loader2 } from 'lucide-react'
+
+const MODES = [
+  { id: 'user', label: 'Pengguna', desc: 'Pesan makanan favoritmu', icon: User, email: 'customer@antarin.com' },
+  { id: 'owner', label: 'Pemilik Warung Makanan', desc: 'Kelola menu & pesanan warung', icon: Store, email: 'restaurant@antarin.com' },
+  { id: 'driver', label: 'Driver', desc: 'Antar pesanan ke pelanggan', icon: Bike, email: 'driver@antarin.com' },
+]
+
+export default function LoginPage() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const [loadingMode, setLoadingMode] = useState('')
+
+  const handleSelectMode = async (m) => {
+    setError('')
+    setLoadingMode(m.id)
+    try {
+      await login(m.email, 'password123', m.id)
+      navigate('/', { replace: true })
+    } catch (err) {
+      setError(err.message || 'Gagal masuk')
+    } finally {
+      setLoadingMode('')
+    }
+  }
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '24px',
+      background: 'var(--bg)'
+    }}>
+      <div style={{
+        width: '100%',
+        maxWidth: '400px',
+        background: 'var(--card-bg)',
+        border: '1px solid var(--line)',
+        borderRadius: '20px',
+        padding: '32px 24px',
+        boxShadow: 'var(--shadow)'
+      }}>
+        <h1 style={{ margin: '0 0 8px', fontSize: '24px', textAlign: 'center', color: 'var(--text-h)' }}>
+          Masuk ke Antarin
+        </h1>
+        <p style={{ margin: '0 0 24px', fontSize: '14px', textAlign: 'center', color: 'var(--muted)' }}>
+          Pilih mode untuk masuk
+        </p>
+
+        {error && (
+          <div style={{
+            background: '#fee2e2',
+            color: '#991b1b',
+            padding: '10px 12px',
+            borderRadius: '8px',
+            fontSize: '13px',
+            marginBottom: '16px',
+            textAlign: 'center'
+          }}>
+            {error}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {MODES.map((m) => {
+            const Icon = m.icon
+            const busy = loadingMode === m.id
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={!!loadingMode}
+                onClick={() => handleSelectMode(m)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '14px',
+                  width: '100%',
+                  padding: '14px 16px',
+                  background: 'var(--bg)',
+                  border: '1px solid var(--line)',
+                  borderRadius: '14px',
+                  cursor: loadingMode ? 'not-allowed' : 'pointer',
+                  textAlign: 'left',
+                  opacity: loadingMode && !busy ? 0.6 : 1,
+                  transition: 'border-color .2s, transform .15s'
+                }}
+              >
+                <span style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '12px',
+                  background: 'var(--primary)',
+                  color: '#fff',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flex: 'none'
+                }}>
+                  {busy ? <Loader2 size={20} className="spin" /> : <Icon size={20} />}
+                </span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <b style={{ fontSize: '15px', color: 'var(--text-h)' }}>{m.label}</b>
+                  <small style={{ fontSize: '12px', color: 'var(--muted)' }}>{m.desc}</small>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

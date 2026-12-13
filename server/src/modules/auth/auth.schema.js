@@ -12,6 +12,7 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   email,
   password: z.string().min(1, "Password wajib diisi"),
+  mode: z.enum(['user', 'owner', 'driver']).default('user'),
 });
 
 module.exports = { registerSchema, loginSchema };
