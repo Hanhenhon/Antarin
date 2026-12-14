@@ -7,7 +7,9 @@ import {
 } from 'lucide-react'
 import {
   adminSummary, adminUsers, adminRestaurants, adminDrivers,
-  adminTransactions, adminProcessRefund, adminCommissions
+  adminTransactions, adminProcessRefund, adminCommissions,
+  adminToggleUser, adminSetRestaurantStatus, adminSetDriverStatus,
+  adminSuspendDriver, adminRejectRestaurant, adminRejectDriver
 } from '../api'
 
 const STATUS_COLOR = {
@@ -136,37 +138,35 @@ export default function AdminPage() {
 
   async function handleUserToggle(user, isActive) {
     try {
-      await fetch('/api/admin/users/' + user.id + '/active', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive })
-      })
+      await adminToggleUser(user.id, isActive)
       loadUsers()
     } catch (e) {
       alert(e.message)
     }
   }
 
-  async function handleRestaurantToggle(restaurant, status) {
+  async function handleRestaurantToggle(restaurant, status, reason = '') {
     try {
-      await fetch('/api/admin/restaurants/' + restaurant.id + '/status', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status })
-      })
+      if (status === 'REJECTED') {
+        await adminRejectRestaurant(restaurant.id, reason || 'Ditolak manual')
+      } else {
+        await adminSetRestaurantStatus(restaurant.id, status)
+      }
       loadRestaurants()
     } catch (e) {
       alert(e.message)
     }
   }
 
-  async function handleDriverToggle(driver, status) {
+  async function handleDriverToggle(driver, status, reason = '') {
     try {
-      await fetch('/api/admin/drivers/' + driver.id + '/status', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status })
-      })
+      if (status === 'REJECTED') {
+        await adminRejectDriver(driver.id, reason || 'Ditolak manual')
+      } else if (status === 'SUSPENDED') {
+        await adminSuspendDriver(driver.id)
+      } else {
+        await adminSetDriverStatus(driver.id, status)
+      }
       loadDrivers()
     } catch (e) {
       alert(e.message)
@@ -377,38 +377,35 @@ export default function AdminPage() {
                       </td>
                       <td style={{ padding: '12px' }}>
                         {r.status === 'PENDING' && (
-                          <button
-                            onClick={() => handleRestaurantToggle(r, 'APPROVED')}
-                            style={{
-                              padding: '6px 12px',
-                              border: 'none',
-                              borderRadius: '8px',
-                              cursor: 'pointer',
-                              background: STATUS_COLOR.APPROVED.bg,
-                              color: STATUS_COLOR.APPROVED.fg,
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              marginRight: '8px'
-                            }}
-                          >
-                            <Check size={14} /> Setujui
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleRestaurantToggle(r, 'APPROVED')}
+                              style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.APPROVED.bg, color: STATUS_COLOR.APPROVED.fg, fontSize: '12px', fontWeight: 600, marginRight: '8px' }}
+                            >
+                              <Check size={14} /> Setujui
+                            </button>
+                            <button
+                              onClick={() => handleRestaurantToggle(r, 'REJECTED', 'Ditolak admin')}
+                              style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.REJECTED.bg, color: STATUS_COLOR.REJECTED.fg, fontSize: '12px', fontWeight: 600 }}
+                            >
+                              <X size={14} /> Tolak
+                            </button>
+                          </>
                         )}
-                        {r.status !== 'SUSPENDED' && r.status !== 'REJECTED' && (
+                        {r.status === 'APPROVED' && (
                           <button
                             onClick={() => handleRestaurantToggle(r, 'SUSPENDED')}
-                            style={{
-                              padding: '6px 12px',
-                              border: 'none',
-                              borderRadius: '8px',
-                              cursor: 'pointer',
-                              background: STATUS_COLOR.SUSPENDED.bg,
-                              color: STATUS_COLOR.SUSPENDED.fg,
-                              fontSize: '12px',
-                              fontWeight: 600
-                            }}
+                            style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.SUSPENDED.bg, color: STATUS_COLOR.SUSPENDED.fg, fontSize: '12px', fontWeight: 600 }}
                           >
-                            <X size={14} /> Suspension
+                            <X size={14} /> Suspend
+                          </button>
+                        )}
+                        {(r.status === 'SUSPENDED' || r.status === 'REJECTED') && (
+                          <button
+                            onClick={() => handleRestaurantToggle(r, 'APPROVED')}
+                            style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.APPROVED.bg, color: STATUS_COLOR.APPROVED.fg, fontSize: '12px', fontWeight: 600 }}
+                          >
+                            <Check size={14} /> Setujui
                           </button>
                         )}
                       </td>
@@ -470,38 +467,35 @@ export default function AdminPage() {
                       </td>
                       <td style={{ padding: '12px' }}>
                         {d.status === 'PENDING' && (
-                          <button
-                            onClick={() => handleDriverToggle(d, 'APPROVED')}
-                            style={{
-                              padding: '6px 12px',
-                              border: 'none',
-                              borderRadius: '8px',
-                              cursor: 'pointer',
-                              background: STATUS_COLOR.APPROVED.bg,
-                              color: STATUS_COLOR.APPROVED.fg,
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              marginRight: '8px'
-                            }}
-                          >
-                            <Check size={14} /> Setujui
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleDriverToggle(d, 'APPROVED')}
+                              style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.APPROVED.bg, color: STATUS_COLOR.APPROVED.fg, fontSize: '12px', fontWeight: 600, marginRight: '8px' }}
+                            >
+                              <Check size={14} /> Setujui
+                            </button>
+                            <button
+                              onClick={() => handleDriverToggle(d, 'REJECTED', 'Ditolak admin')}
+                              style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.REJECTED.bg, color: STATUS_COLOR.REJECTED.fg, fontSize: '12px', fontWeight: 600 }}
+                            >
+                              <X size={14} /> Tolak
+                            </button>
+                          </>
                         )}
                         {d.status === 'APPROVED' && (
                           <button
                             onClick={() => handleDriverToggle(d, 'SUSPENDED')}
-                            style={{
-                              padding: '6px 12px',
-                              border: 'none',
-                              borderRadius: '8px',
-                              cursor: 'pointer',
-                              background: STATUS_COLOR.SUSPENDED.bg,
-                              color: STATUS_COLOR.SUSPENDED.fg,
-                              fontSize: '12px',
-                              fontWeight: 600
-                            }}
+                            style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.SUSPENDED.bg, color: STATUS_COLOR.SUSPENDED.fg, fontSize: '12px', fontWeight: 600 }}
                           >
-                            <X size={14} /> Suspension
+                            <X size={14} /> Suspend
+                          </button>
+                        )}
+                        {(d.status === 'SUSPENDED' || d.status === 'REJECTED') && (
+                          <button
+                            onClick={() => handleDriverToggle(d, 'APPROVED')}
+                            style={{ padding: '6px 12px', border: 'none', borderRadius: '8px', cursor: 'pointer', background: STATUS_COLOR.APPROVED.bg, color: STATUS_COLOR.APPROVED.fg, fontSize: '12px', fontWeight: 600 }}
+                          >
+                            <Check size={14} /> Setujui
                           </button>
                         )}
                       </td>

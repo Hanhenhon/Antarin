@@ -4,9 +4,10 @@ import { useAuth } from '../hooks/useAuth'
 import { User, Store, Bike, Loader2, Shield } from 'lucide-react'
 
 const MODES = [
-  { id: 'user', label: 'Pengguna', desc: 'Pesan makanan favoritmu', icon: User, email: 'customer@antarin.com' },
-  { id: 'owner', label: 'Pemilik Warung Makanan', desc: 'Kelola menu & pesanan warung', icon: Store, email: 'restaurant@antarin.com' },
-  { id: 'driver', label: 'Driver', desc: 'Antar pesanan ke pelanggan', icon: Bike, email: 'driver@antarin.com' },
+  { id: 'user', label: 'Pengguna', icon: User },
+  { id: 'owner', label: 'Pemilik Resto', icon: Store },
+  { id: 'driver', label: 'Driver', icon: Bike },
+  { id: 'admin', label: 'Admin', icon: Shield },
 ]
 
 export default function LoginPage() {
@@ -16,31 +17,32 @@ export default function LoginPage() {
   const [loadingMode, setLoadingMode] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [selectedMode, setSelectedMode] = useState('user')
 
   useEffect(() => {
     if (!loading && user) {
       const savedMode = localStorage.getItem('antarin_mode')
-      if (savedMode === 'driver') {
-        navigate('/driver', { replace: true })
-      } else if (savedMode === 'owner') {
-        navigate('/owner', { replace: true })
-      } else {
-        navigate('/', { replace: true })
-      }
+      if (savedMode === 'driver') navigate('/driver', { replace: true })
+      else if (savedMode === 'owner') navigate('/owner', { replace: true })
+      else if (savedMode === 'admin') navigate('/admin', { replace: true })
+      else navigate('/', { replace: true })
     }
   }, [user, loading, navigate])
 
-  const handleSelectMode = async (m) => {
+  const handleLogin = async () => {
     if (!email.trim() || !password) {
       setError('Email dan password wajib diisi')
       return
     }
     setError('')
-    setLoadingMode(m.id)
+    setLoadingMode(selectedMode)
     try {
-      localStorage.setItem('antarin_mode', m.id)
-      await login(email, password, m.id)
-      navigate(m.id === 'driver' ? '/driver' : m.id === 'owner' ? '/owner' : '/', { replace: true })
+      localStorage.setItem('antarin_mode', selectedMode)
+      await login(email, password, selectedMode)
+      if (selectedMode === 'driver') navigate('/driver', { replace: true })
+      else if (selectedMode === 'owner') navigate('/owner', { replace: true })
+      else if (selectedMode === 'admin') navigate('/admin', { replace: true })
+      else navigate('/', { replace: true })
     } catch (err) {
       localStorage.removeItem('antarin_mode')
       setError(err.message || 'Gagal masuk')
@@ -80,116 +82,50 @@ export default function LoginPage() {
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '14px 16px',
-              marginBottom: '8px',
-              border: '1px solid var(--line)',
-              borderRadius: '12px',
-              background: 'var(--bg)'
-            }}
+            style={{ width: '100%', padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '12px', background: 'var(--bg)' }}
           />
           <input
             type="password"
             placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '14px 16px',
-              marginBottom: '16px',
-              border: '1px solid var(--line)',
-              borderRadius: '12px',
-              background: 'var(--bg)'
-            }}
+            style={{ width: '100%', padding: '14px 16px', border: '1px solid var(--line)', borderRadius: '12px', background: 'var(--bg)' }}
           />
-          {MODES.map((m) => {
-            const Icon = m.icon
-            const busy = loadingMode === m.id
-            return (
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+            {MODES.map((m) => (
               <button
                 key={m.id}
                 type="button"
-                disabled={!!loadingMode}
-                onClick={() => handleSelectMode(m)}
+                onClick={() => setSelectedMode(m.id)}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px',
-                  width: '100%',
-                  padding: '14px 16px',
-                  background: 'var(--bg)',
-                  border: '1px solid var(--line)',
-                  borderRadius: '14px',
-                  cursor: loadingMode ? 'not-allowed' : 'pointer',
-                  textAlign: 'left',
-                  opacity: loadingMode && !busy ? 0.6 : 1,
-                  transition: 'border-color .2s, transform .15s'
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  padding: '10px', background: selectedMode === m.id ? 'var(--primary)' : 'var(--bg)',
+                  color: selectedMode === m.id ? '#fff' : 'var(--text-h)',
+                  border: '1px solid var(--line)', borderRadius: '10px', cursor: 'pointer', fontSize: '12px'
                 }}
               >
-                <span style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '12px',
-                  background: m.id === 'user' ? 'var(--primary)' : '#e5e7eb',
-                  color: '#fff',
-                  display: 'grid',
-                  placeItems: 'center',
-                  flex: 'none'
-                }}>
-                  {busy ? <Loader2 size={20} className="spin" /> : <Icon size={20} color={m.id === 'user' ? '#fff' : '#6b7280'} />}
-                </span>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <b style={{ fontSize: '15px', color: 'var(--text-h)' }}>{m.label}</b>
-                  <small style={{ fontSize: '12px', color: 'var(--muted)' }}>{m.desc}</small>
-                </span>
+                <m.icon size={16} /> {m.label}
               </button>
-            )
-          })}
-        </div>
+            ))}
+          </div>
 
-        <p style={{ margin: '24px 0 0', textAlign: 'center', fontSize: '14px', color: 'var(--text-h)' }}>
-          Belum punya akun?{' '}
-          <button
-            onClick={() => navigate('/register')}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--primary)',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            Daftar sekarang
-          </button>
-        </p>
-        
-        <div style={{ marginTop: '24px', padding: '16px', background: 'var(--card-bg)', border: '1px solid var(--line)', borderRadius: '12px' }}>
-          <p style={{ margin: '0 0 8px', fontSize: '12px', color: 'var(--muted)', textAlign: 'center' }}>Admin Panel</p>
           <button
             type="button"
-            onClick={() => handleSelectMode({ id: 'admin', email: 'admin@antarin.com' })}
             disabled={!!loadingMode}
+            onClick={handleLogin}
             style={{
-              width: '100%',
-              padding: '10px 16px',
-              background: '#1e40af',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              color: 'white',
-              fontSize: '13px',
-              fontWeight: 500
+              width: '100%', padding: '14px', marginTop: '16px', background: '#1e40af', color: 'white',
+              border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 600
             }}
           >
-            <Shield size={16} />
-            Masuk Admin (admin@antarin.com / admin12345)
+            {loadingMode ? <Loader2 className="spin" size={20} /> : 'Masuk'}
           </button>
         </div>
+
+        <p style={{ margin: '24px 0 0', textAlign: 'center', fontSize: '14px' }}>
+          Belum punya akun? <button onClick={() => navigate('/register')} style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: 600, cursor: 'pointer' }}>Daftar sekarang</button>
+        </p>
       </div>
     </div>
   )

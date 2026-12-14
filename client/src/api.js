@@ -191,6 +191,56 @@ export async function adminCommissions(page, limit) {
   return request('/admin/dashboard/commissions?page=' + (page || 1) + '&limit=' + (limit || 10))
 }
 
+// Admin Controls
+export async function adminToggleUser(id, isActive) {
+  return request(`/admin/dashboard/users/${id}/active`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isActive })
+  })
+}
+
+export async function adminSetRestaurantStatus(id, status) {
+  return request(`/admin/dashboard/restaurants/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  })
+}
+
+export async function adminSetDriverStatus(id, status) {
+  return request(`/admin/dashboard/drivers/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  })
+}
+
+export async function adminSuspendDriver(id) {
+  return request(`/admin/drivers/${id}/suspend`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  })
+}
+
+// Reject endpoints (restaurant & driver admin routes)
+export async function adminRejectRestaurant(id, reason) {
+  return request(`/admin/restaurants/${id}/reject`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason })
+  })
+}
+
+export async function adminRejectDriver(id, reason) {
+  return request(`/admin/drivers/${id}/reject`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason })
+  })
+}
+
 // Addresses
 export async function getAddresses() {
   const data = await request('/addresses', { method: 'GET' })
