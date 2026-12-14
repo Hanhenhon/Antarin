@@ -14,6 +14,8 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [loadingMode, setLoadingMode] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
 
   useEffect(() => {
     if (!loading && user) {
@@ -29,11 +31,15 @@ export default function LoginPage() {
   }, [user, loading, navigate])
 
   const handleSelectMode = async (m) => {
+    if (!email.trim() || !password) {
+      setError('Email dan password wajib diisi')
+      return
+    }
     setError('')
     setLoadingMode(m.id)
     try {
       localStorage.setItem('antarin_mode', m.id)
-      await login(m.email, 'password123', m.id)
+      await login(email, password, m.id)
       navigate(m.id === 'driver' ? '/driver' : m.id === 'owner' ? '/owner' : '/', { replace: true })
     } catch (err) {
       localStorage.removeItem('antarin_mode')
@@ -68,21 +74,35 @@ export default function LoginPage() {
           Pilih mode untuk masuk
         </p>
 
-        {error && (
-          <div style={{
-            background: '#fee2e2',
-            color: '#991b1b',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '16px',
-            textAlign: 'center'
-          }}>
-            {error}
-          </div>
-        )}
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '14px 16px',
+              marginBottom: '8px',
+              border: '1px solid var(--line)',
+              borderRadius: '12px',
+              background: 'var(--bg)'
+            }}
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '14px 16px',
+              marginBottom: '16px',
+              border: '1px solid var(--line)',
+              borderRadius: '12px',
+              background: 'var(--bg)'
+            }}
+          />
           {MODES.map((m) => {
             const Icon = m.icon
             const busy = loadingMode === m.id
@@ -127,6 +147,22 @@ export default function LoginPage() {
             )
           })}
         </div>
+
+        <p style={{ margin: '24px 0 0', textAlign: 'center', fontSize: '14px', color: 'var(--text-h)' }}>
+          Belum punya akun?{' '}
+          <button
+            onClick={() => navigate('/register')}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--primary)',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            Daftar sekarang
+          </button>
+        </p>
         
         <div style={{ marginTop: '24px', padding: '16px', background: 'var(--card-bg)', border: '1px solid var(--line)', borderRadius: '12px' }}>
           <p style={{ margin: '0 0 8px', fontSize: '12px', color: 'var(--muted)', textAlign: 'center' }}>Admin Panel</p>

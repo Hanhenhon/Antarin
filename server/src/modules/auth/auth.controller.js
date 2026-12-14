@@ -21,10 +21,13 @@ async function register(req, res) {
 }
 
 async function login(req, res) {
-  const { email, password } = loginSchema.parse(req.body);
+  const { email, password, mode } = loginSchema.parse(req.body);
 
+  const roleMap = { user: 'CUSTOMER', driver: 'DRIVER', owner: 'RESTAURANT', admin: 'ADMIN' };
   const found = await prisma.user.findUnique({ where: { email } });
-  const match = found && (await bcrypt.compare(password, found.passwordHash));
+  const match = found
+    && found.role === roleMap[mode]
+    && (await bcrypt.compare(password, found.passwordHash));
 
   if (!match) {
     return res.status(401).json({ message: "Email atau password salah" });
