@@ -218,6 +218,21 @@ async function main() {
     },
   });
 
+  await prisma.voucher.upsert({
+    where: { code: "GRATISONGKIR" },
+    update: {},
+    create: {
+      code: "GRATISONGKIR",
+      type: "FIXED",
+      value: 8000,
+      minSubtotal: 30000,
+      startAt: now,
+      endAt: nextMonth,
+      isActive: true,
+      usageLimit: "UNLIMITED_PER_USER",
+    },
+  });
+
   // --- Sample Orders ---
   const dcust = await prisma.user.findUnique({ where: { email: "customer@antarin.com" } });
   const dresto = await prisma.restaurant.findFirst({ where: { name: "Warung Demo Nusantara" } });

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
-import { User, Store, Bike, Loader2 } from 'lucide-react'
+import { User, Store, Bike, Loader2, Shield } from 'lucide-react'
 
 const MODES = [
   { id: 'user', label: 'Pengguna', desc: 'Pesan makanan favoritmu', icon: User, email: 'customer@antarin.com' },
@@ -111,13 +111,13 @@ export default function LoginPage() {
                   width: '42px',
                   height: '42px',
                   borderRadius: '12px',
-                  background: 'var(--primary)',
+                  background: m.id === 'user' ? 'var(--primary)' : '#e5e7eb',
                   color: '#fff',
                   display: 'grid',
                   placeItems: 'center',
                   flex: 'none'
                 }}>
-                  {busy ? <Loader2 size={20} className="spin" /> : <Icon size={20} />}
+                  {busy ? <Loader2 size={20} className="spin" /> : <Icon size={20} color={m.id === 'user' ? '#fff' : '#6b7280'} />}
                 </span>
                 <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <b style={{ fontSize: '15px', color: 'var(--text-h)' }}>{m.label}</b>
@@ -126,6 +126,33 @@ export default function LoginPage() {
               </button>
             )
           })}
+        </div>
+        
+        <div style={{ marginTop: '24px', padding: '16px', background: 'var(--card-bg)', border: '1px solid var(--line)', borderRadius: '12px' }}>
+          <p style={{ margin: '0 0 8px', fontSize: '12px', color: 'var(--muted)', textAlign: 'center' }}>Admin Panel</p>
+          <button
+            type="button"
+            onClick={() => handleSelectMode({ id: 'admin', email: 'admin@antarin.com' })}
+            disabled={!!loadingMode}
+            style={{
+              width: '100%',
+              padding: '10px 16px',
+              background: '#1e40af',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              color: 'white',
+              fontSize: '13px',
+              fontWeight: 500
+            }}
+          >
+            <Shield size={16} />
+            Masuk Admin (admin@antarin.com / admin12345)
+          </button>
         </div>
       </div>
     </div>

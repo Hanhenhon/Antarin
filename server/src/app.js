@@ -22,6 +22,7 @@ const driverRoutes = require("./modules/driver/driver.routes");
 const driverAdminRoutes = require("./modules/driver/driver.admin.routes");
 const adminDashboardRoutes = require("./modules/admin/dashboard.routes");
 const voucherRoutes = require("./modules/voucher/voucher.routes");
+const voucherCustomerRoutes = require("./modules/voucher/voucher.customer.routes");
 const customerRoutes = require("./modules/customer/customer.routes");
 const errorHandler = require("./middleware/error");
 
@@ -75,6 +76,7 @@ app.use("/api/driver", driverRoutes);
 app.use("/api/admin/drivers", driverAdminRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/vouchers", voucherRoutes);
+app.use("/api/vouchers", voucherCustomerRoutes);
 
 // harus paling bawah
 app.use(errorHandler);

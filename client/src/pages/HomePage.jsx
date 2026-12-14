@@ -1,9 +1,11 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Search, ShoppingBag, Plus, ArrowRight, Star, UserRound, MapPin, Home, ReceiptText, X, Loader2 } from 'lucide-react'
+import { Search, ShoppingBag, Plus, ArrowRight, MapPin, Home, ReceiptText, UserRound, X, Loader2 } from 'lucide-react'
 import { Pizza, CupSoda, Cookie, Beef, Soup, Coffee, Fish, Utensils } from 'lucide-react'
 import { categories, idr } from '../data'
-import { getMenus, doCheckout, getAddresses } from '../api'
+import { getMenus, doCheckout, getAddresses, getAvailableVouchers } from '../api'
+import { OrderPanel } from '../components/OrderPanel'
+import { VoucherSelector } from '../components/VoucherSelector'
 
 const CAT_ICON = {
   makanan: Utensils,
@@ -26,6 +28,7 @@ export default function HomePage() {
   const [menus, setMenus] = useState([])
   const [loading, setLoading] = useState(true)
   const [checkingOut, setCheckingOut] = useState(false)
+  const [selectedVoucher, setSelectedVoucher] = useState(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -56,9 +59,16 @@ export default function HomePage() {
     }).filter(Boolean)
   }, [cart, menus])
 
+  useEffect(() => {
+    // Reset voucher jika subtotal berubah drastis atau keranjang kosong
+    if (cartLines.length === 0) setSelectedVoucher(null)
+  }, [cartLines])
+
   const subtotal = cartLines.reduce((a, l) => a + l.price * l.qty, 0)
+
   const count = cartLines.reduce((a, l) => a + l.qty, 0)
   const shipping = subtotal > 0 ? 8000 : 0
+  const discount = selectedVoucher ? (selectedVoucher.type === 'PERCENT' ? Math.min((subtotal * selectedVoucher.value) / 100, selectedVoucher.maxDiscount ?? Infinity) : selectedVoucher.value) : 0
 
   const change = (id, d) => setCart(prev => {
     const n = (prev[id] || 0) + d
@@ -81,10 +91,7 @@ export default function HomePage() {
         return
       }
 
-      // 2. Karena backend cart logic butuh addItem satu-satu, tapi untuk demo ini
-      // kita asumsikan server-side checkout bisa dapet cart. 
-      // Tapi backend kita butuh cart di DB. Jadi kita addItem dulu.
-      // Kita clear cart dulu di DB biar bersih
+      // 2. Tambah ke cart dulu (butuh DB)
       await fetch('/api/cart', { method: 'DELETE', headers: { 'Authorization': `Bearer ${localStorage.getItem('antarin_token')}` } })
       
       for (const line of cartLines) {
@@ -98,11 +105,15 @@ export default function HomePage() {
         })
       }
 
-      // 3. Do real checkout (COD default for demo)
-      const res = await doCheckout({ addressId: addr.id, paymentMethod: 'COD' })
+      // 3. Checkout dengan voucher jika dipilih
+      const body = { addressId: addr.id, paymentMethod: 'COD' }
+      if (selectedVoucher) body.voucherCode = selectedVoucher.code
+
+      const res = await doCheckout(body)
       alert('Pesanan berhasil dibuat! Driver akan segera menjemput.')
       setCart({})
       setShowCart(false)
+      setSelectedVoucher(null)
       navigate('/history')
     } catch (e) {
       alert(e.message || 'Checkout gagal')
@@ -155,16 +166,16 @@ export default function HomePage() {
             </div>
 
             <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '24px' }}>{q ? `Hasil pencarian: ${q}` : 'Menu Spesial'}</h2>
-            <div className="menu-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '24px' }}>
+            <div className="menu-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '20px' }}>
               {filteredMenus.map(item => (
-                <article key={item.id} style={{ background: 'white', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', position: 'relative' }}>
-                  <img src={item.photoUrl || 'https://via.placeholder.com/400x300'} style={{ width: '100%', height: '180px', objectFit: 'cover' }} />
-                  <div style={{ padding: '20px' }}>
-                    <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 4px' }}>{item.name}</h3>
-                    <p style={{ fontSize: '13px', color: 'var(--muted)', margin: '0 0 12px', height: '36px', overflow: 'hidden' }}>{item.description}</p>
+                <article key={item.id} className="menu-card">
+                  <img src={item.photoUrl || 'https://via.placeholder.com/400x300'} style={{ width: '100%', height: '120px', objectFit: 'cover' }} />
+                  <div style={{ padding: '0 16px 16px' }}>
+                    <h3 style={{ fontSize: '15px', fontWeight: 700, margin: '0 0 4px', lineHeight: 1.3 }}>{item.name}</h3>
+                    <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '0 0 12px', lineHeight: 1.3 }}>{item.description}</p>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: 800, fontSize: '18px', color: 'var(--primary)' }}>{idr(item.price)}</span>
-                      <button onClick={() => change(item.id, 1)} style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }}><Plus size={20} /></button>
+                      <span style={{ fontWeight: 700, fontSize: '16px' }}>{idr(item.price)}</span>
+                      <button onClick={() => change(item.id, 1)} style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }} aria-label={`Tambah ${item.name}`}><Plus size={20} /></button>
                     </div>
                   </div>
                 </article>
@@ -186,51 +197,56 @@ export default function HomePage() {
         ))}
       </nav>
 
+      {/* Floating Action Button */}
+      <button 
+        onClick={() => setShowCart(!showCart)}
+        style={{
+          position: 'fixed',
+          bottom: 30,
+          right: 30,
+          width: 60,
+          height: 60,
+          borderRadius: '50%',
+          background: 'var(--primary)',
+          color: 'white',
+          border: 'none',
+          boxShadow: '0 4px 12px rgba(234, 88, 12, 0.4)',
+          display: 'grid',
+          placeItems: 'center',
+          cursor: 'pointer',
+          zIndex: 60
+        }}
+      >
+        <ShoppingBag size={24} />
+        {count > 0 && <span style={{ position: 'absolute', top: 5, right: 5, background: 'white', color: 'var(--primary)', borderRadius: '50%', width: 20, height: 20, fontSize: '12px', fontWeight: 800, display: 'grid', placeItems: 'center' }}>{count}</span>}
+      </button>
+
       {showCart && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 100 }}>
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.4)' }} onClick={() => setShowCart(false)} />
           <div style={{ position: 'absolute', right: 0, top: 0, height: '100%', width: '400px', background: 'white', boxShadow: '-12px 0 32px rgba(0,0,0,0.1)', padding: '32px', display: 'flex', flexDirection: 'column' }}>
              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-                <h2 style={{ fontSize: '20px', fontWeight: 700 }}>Keranjang Saya</h2>
+                <h2 style={{ fontSize: '20px', fontWeight: 700 }}>Pesanan Saya</h2>
                 <button onClick={() => setShowCart(false)} style={{ borderRadius: '50%', width: 36, height: 36, border: '1px solid var(--border)', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
              </div>
              
              <div style={{ flex: 1, overflowY: 'auto' }}>
-               {cartLines.length === 0 ? (
-                 <div style={{ textAlign: 'center', padding: '40px', color: 'var(--muted)' }}>Keranjang kosong</div>
-               ) : (
-                 cartLines.map(l => (
-                  <div key={l.id} style={{ display: 'flex', gap: '16px', marginBottom: '20px' }}>
-                    <img src={l.photoUrl} style={{ width: 64, height: 64, borderRadius: '12px', objectFit: 'cover' }} />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>{l.name}</div>
-                      <div style={{ fontSize: '13px', color: 'var(--muted)' }}>{idr(l.price)}</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
-                        <button onClick={() => change(l.id, -1)} style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid var(--border)', background: 'white', cursor: 'pointer' }}>-</button>
-                        <span style={{ fontWeight: 600 }}>{l.qty}</span>
-                        <button onClick={() => change(l.id, 1)} style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid var(--border)', background: 'white', cursor: 'pointer' }}>+</button>
-                      </div>
-                    </div>
-                    <div style={{ fontWeight: 700 }}>{idr(l.price * l.qty)}</div>
-                  </div>
-                 ))
-               )}
+                <VoucherSelector 
+                  subtotal={subtotal} 
+                  shipping={shipping}
+                  selectedVoucher={selectedVoucher} 
+                  onSelect={setSelectedVoucher} 
+                />
+                <OrderPanel
+                  lines={cartLines}
+                  subtotal={subtotal}
+                  shipping={shipping}
+                  discount={discount}
+                  onChange={change}
+                  onCheckout={handleCheckout}
+                  loading={checkingOut}
+                />
              </div>
-
-             {cartLines.length > 0 && (
-               <div style={{ borderTop: '1px solid var(--border)', paddingTop: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}><span>Subtotal</span><span>{idr(subtotal)}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}><span>Ongkos kirim</span><span>{idr(shipping)}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '20px', fontWeight: 800, marginBottom: '24px' }}><span>Total</span><span>{idr(subtotal + shipping)}</span></div>
-                  <button 
-                    disabled={checkingOut}
-                    onClick={handleCheckout}
-                    style={{ width: '100%', background: 'var(--primary)', color: 'white', padding: '16px', borderRadius: '16px', border: 'none', fontWeight: 700, cursor: checkingOut ? 'not-allowed' : 'pointer', fontSize: '16px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}
-                  >
-                    {checkingOut ? <><Loader2 size={20} className="spin" /> Memproses...</> : 'Pesan Sekarang'}
-                  </button>
-               </div>
-             )}
           </div>
         </div>
       )}

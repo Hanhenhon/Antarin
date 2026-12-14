@@ -60,6 +60,11 @@ export async function clearCart() {
   return request('/cart', { method: 'DELETE' })
 }
 
+// Vouchers (public)
+export async function getAvailableVouchers() {
+  return request('/vouchers/available', { method: 'GET' })
+}
+
 // Menus
 export async function getMenus(query = {}) {
   const params = new URLSearchParams(query).toString()
@@ -151,6 +156,39 @@ export async function deliverDriverOrder(orderId, location) {
 
 export async function completeDriverOrder(orderId) {
   return request(`/driver/orders/${orderId}/complete`, { method: 'POST' })
+}
+
+// Admin
+export async function adminSummary() {
+  return request('/admin/dashboard/summary')
+}
+
+export async function adminUsers(page, limit) {
+  return request('/admin/dashboard/users?page=' + (page || 1) + '&limit=' + (limit || 10))
+}
+
+export async function adminRestaurants(status) {
+  const q = new URLSearchParams()
+  if (status) q.set('status', status)
+  return request('/admin/restaurants?' + q.toString())
+}
+
+export async function adminDrivers(status) {
+  const q = new URLSearchParams()
+  if (status) q.set('status', status)
+  return request('/admin/drivers?' + q.toString())
+}
+
+export async function adminTransactions(page, limit) {
+  return request('/admin/dashboard/transactions?page=' + (page || 1) + '&limit=' + (limit || 10))
+}
+
+export async function adminProcessRefund(orderId, reason) {
+  return request('/admin/dashboard/transactions/' + orderId + '/refund', { method: 'PATCH', body: JSON.stringify({ reason }) })
+}
+
+export async function adminCommissions(page, limit) {
+  return request('/admin/dashboard/commissions?page=' + (page || 1) + '&limit=' + (limit || 10))
 }
 
 // Addresses

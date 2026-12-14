@@ -60,6 +60,57 @@ async function listVouchers(req, res) {
   res.json({ data, meta: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) } });
 }
 
+async function listAvailableVouchers(req, res) {
+  const now = new Date();
+  const [total, rows] = await Promise.all([
+    prisma.voucher.count({
+      where: {
+        isActive: true,
+        startAt: null ? undefined : null,
+      },
+    }),
+    prisma.voucher.findMany({
+      where: {
+        isActive: true,
+        OR: [{ startAt: null }, { startAt: { lte: now } }],
+        OR: [{ endAt: null }, { endAt: { gte: now } }],
+      },
+      orderBy: { id: "desc" },
+      select: {
+        id: true,
+        code: true,
+        type: true,
+        value: true,
+        minSubtotal: true,
+        maxDiscount: true,
+        startAt: true,
+        endAt: true,
+        isActive: true,
+        usageLimit: true,
+        maxUses: true,
+        _count: { select: { usages: true } },
+      },
+    }),
+  ]);
+
+  const data = rows.map((v) => ({
+    id: v.id,
+    code: v.code,
+    type: v.type,
+    value: v.value,
+    minSubtotal: v.minSubtotal,
+    maxDiscount: v.maxDiscount,
+    startAt: v.startAt,
+    endAt: v.endAt,
+    isActive: v.isActive,
+    usageLimit: v.usageLimit,
+    maxUses: v.maxUses,
+    usedCount: v._count.usages,
+  }));
+
+  res.json({ data, meta: { total } });
+}
+
 async function createVoucher(req, res) {
   const body = voucherSchema.parse(req.body);
 
@@ -157,4 +208,4 @@ async function toggleVoucherStatus(req, res) {
   res.json({ message: `Voucher ${voucher.isActive ? "diaktifkan" : "dinonaktifkan"}`, voucher });
 }
 
-module.exports = { listVouchers, createVoucher, updateVoucher, deleteVoucher, toggleVoucherStatus };
+module.exports = { listVouchers, listAvailableVouchers, createVoucher, updateVoucher, deleteVoucher, toggleVoucherStatus };
