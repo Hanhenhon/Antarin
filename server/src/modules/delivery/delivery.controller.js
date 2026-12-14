@@ -48,7 +48,7 @@ async function getAvailableOrders(req, res) {
       ],
     },
     include: {
-      restaurant: { select: { name: true, address: true, city: true } },
+      restaurant: { select: { name: true, address: true, city: true, latitude: true, longitude: true } },
       payment: { select: { method: true, status: true } },
       items: { select: { quantity: true } },
     },

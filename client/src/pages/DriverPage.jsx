@@ -3,6 +3,7 @@ import { MapPin, LogOut, CheckCircle2, Navigation, PackageCheck, Package } from 
 import { idr } from '../data'
 import { useAuth } from '../hooks/useAuth'
 import { useNavigate } from 'react-router-dom'
+import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet'
 import { getDriverAvailableOrders, setDriverOnline, acceptDriverOrder, rejectDriverOrder, pickupDriverOrder, deliverDriverOrder, completeDriverOrder } from '../api'
 
 export default function DriverPage() {
@@ -180,10 +181,18 @@ export default function DriverPage() {
         <h2 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 20px' }}>Pengantaran Aktif</h2>
         {activeOrder ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ width: '100%', height: '180px', background: 'var(--surface)', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', marginBottom: '20px', position: 'relative', overflow: 'hidden' }}>
-              <div style={{ position: 'absolute', inset: 0, opacity: 0.1, background: 'radial-gradient(circle, var(--primary) 10%, transparent 10%)', backgroundSize: '20px 20px' }} />
-              <div style={{ fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '8px' }}><Navigation size={20} /> {statusLabel}</div>
-            </div>
+            {activeOrder.restaurant?.latitude ? (
+              <div style={{ width: '100%', height: '180px', borderRadius: '16px', marginBottom: '20px', overflow: 'hidden' }}>
+                <MapContainer center={[activeOrder.restaurant.latitude, activeOrder.restaurant.longitude]} zoom={14} style={{ height: '100%', width: '100%' }}>
+                  <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                  <Marker position={[activeOrder.restaurant.latitude, activeOrder.restaurant.longitude]} />
+                </MapContainer>
+              </div>
+            ) : (
+              <div style={{ width: '100%', height: '180px', background: 'var(--surface)', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', marginBottom: '20px', position: 'relative', overflow: 'hidden' }}>
+                <div style={{ fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '8px' }}><Navigation size={20} /> {statusLabel}</div>
+              </div>
+            )}
 
             <div style={{ fontWeight: 700, fontSize: '16px', marginBottom: '16px' }}>Pesanan #{activeOrder.orderCode}</div>
 

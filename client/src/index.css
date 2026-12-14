@@ -1,3 +1,4 @@
+@import 'leaflet/dist/leaflet.css';
 @import url('https://fonts.googleapis.com/css2?family=Karla:wght@300;400;500;600;700&family=Playfair+Display+SC:wght@400;700&display=swap');
 
 /* ===== Design Tokens ===== */
@@ -442,3 +443,11 @@ body {
 
 /* ===== Driver Page ===== */
 .muted { color: var(--text-muted); font-size: 13px; }
+
+/* Leaflet Maps */
+.leaflet-container {
+  height: 100%;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}

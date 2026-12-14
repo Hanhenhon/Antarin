@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useNavigate } from 'react-router-dom'
-import { Save, MapPin, Phone, User as UserIcon, Mail } from 'lucide-react'
+import { Save, MapPin, Phone, User as UserIcon, Mail, ArrowLeft } from 'lucide-react'
 
 export default function ProfilePage() {
   const { user, logout } = useAuth()
@@ -55,6 +55,12 @@ export default function ProfilePage() {
 
   return (
     <div style={{ padding: '40px', maxWidth: '600px', margin: '0 auto', background: 'var(--bg)', minHeight: '100vh' }}>
+      <button
+        onClick={() => navigate(-1)}
+        style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', padding: '8px 16px', background: 'white', border: '1px solid var(--border)', borderRadius: '999px', cursor: 'pointer', fontWeight: 600, color: 'var(--text-muted)' }}
+      >
+        <ArrowLeft size={16} /> Kembali
+      </button>
       <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '24px' }}>Profil Pengguna</h2>
       
       <div style={{ background: 'white', padding: '24px', borderRadius: '16px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
