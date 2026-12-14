@@ -67,4 +67,10 @@ async function myRestaurant(req, res) {
   res.json({ restaurant });
 }
 
-module.exports = { registerRestaurant, myRestaurant };
+async function myRestaurantStatus(req, res) {
+  const restaurant = await prisma.restaurant.findUnique({ where: { ownerId: req.user.id } });
+  if (!restaurant) return res.status(404).json({ message: "Restoran tidak ditemukan" });
+  res.json({ status: restaurant.status });
+}
+
+module.exports = { registerRestaurant, myRestaurant, myRestaurantStatus };

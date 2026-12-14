@@ -3,7 +3,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Store, BarChart3, ShoppingCart, LogOut, Utensils, Check, X, Loader2 } from 'lucide-react'
 import { idr } from '../data'
-import { getPartnerOrders, acceptPartnerOrder, rejectPartnerOrder, preparePartnerOrder, readyPartnerOrder, getPartnerMenus, createPartnerMenu, updatePartnerMenu, deletePartnerMenu, uploadMenuPhoto } from '../api'
+import { getPartnerOrders, acceptPartnerOrder, rejectPartnerOrder, preparePartnerOrder, readyPartnerOrder, getPartnerMenus, createPartnerMenu, updatePartnerMenu, deletePartnerMenu, uploadMenuPhoto, getOwnerStatus } from '../api'
 
 export default function OwnerPage() {
   const { user, logout } = useAuth()
@@ -14,6 +14,8 @@ export default function OwnerPage() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
+  const [ownerStatus, setOwnerStatus] = useState(null)
+  const [statusError, setStatusError] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -26,7 +28,20 @@ export default function OwnerPage() {
     }
   }, [])
 
-  useEffect(() => { load() }, [load])
+  const checkStatus = useCallback(async () => {
+    try {
+      const { status } = await getOwnerStatus()
+      setOwnerStatus(status)
+      setStatusError('')
+      if (status === 'APPROVED') await load()
+      else setLoading(false)
+    } catch (e) {
+      setStatusError(e.message)
+      setLoading(false)
+    }
+  }, [load])
+
+  useEffect(() => { checkStatus() }, [checkStatus])
 
   const run = async (id, fn) => {
     setBusyId(id)
@@ -88,12 +103,33 @@ export default function OwnerPage() {
           <p style={{ color: 'var(--muted)', margin: 0 }}>Warung Demo Nusantara</p>
         </header>
 
-        {activeTab === 'dashboard' && (
+        {statusError && (
+          <div style={{ background: '#fee2e2', color: '#991b1b', padding: '16px', borderRadius: '16px', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+            <span>{statusError}</span>
+            <button onClick={checkStatus} style={{ padding: '8px 16px', borderRadius: '999px', border: 'none', background: '#991b1b', color: 'white', cursor: 'pointer', fontWeight: 600 }}>Coba Lagi</button>
+          </div>
+        )}
+
+        {ownerStatus && ownerStatus !== 'APPROVED' && (
+          <div style={{ background: '#fef3c7', color: '#92400e', padding: '20px', borderRadius: '16px', marginBottom: '24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, marginBottom: '4px' }}>
+                {ownerStatus === 'PENDING' && 'Restoran kamu masih menunggu verifikasi admin'}
+                {ownerStatus === 'REJECTED' && 'Pendaftaran restoran kamu ditolak admin'}
+                {ownerStatus === 'SUSPENDED' && 'Restoran kamu sedang ditangguhkan'}
+              </div>
+              <div style={{ fontSize: '13px' }}>Status: {ownerStatus}</div>
+            </div>
+            <button onClick={checkStatus} style={{ padding: '8px 16px', borderRadius: '999px', border: 'none', background: '#92400e', color: 'white', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}>Cek Status</button>
+          </div>
+        )}
+
+        {ownerStatus === 'APPROVED' && activeTab === 'dashboard' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
               {[
                 { label: 'Pesanan aktif', value: orders.length },
-                { label: 'Menunggu konfirmasi', value: orders.filter(o => o.status === 'AWAITING_RESTAURANT').length },
+                { label: 'Pesanan perlu ACC', value: orders.filter(o => o.status === 'AWAITING_RESTAURANT').length },
                 { label: 'Sedang disiapkan', value: orders.filter(o => ['ACCEPTED', 'PREPARING'].includes(o.status)).length },
                 { label: 'Siap diambil', value: orders.filter(o => o.status === 'READY_FOR_PICKUP').length },
               ].map((s, i) => (
@@ -111,14 +147,14 @@ export default function OwnerPage() {
           </div>
         )}
 
-        {activeTab === 'orders' && (
+        {ownerStatus === 'APPROVED' && activeTab === 'orders' && (
           <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
             <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Semua Pesanan Aktif</h2>
             <OrderList orders={filteredOrders} loading={loading} busyId={busyId} run={run} onSearch={setSearchOrder} search={searchOrder} />
           </div>
         )}
 
-        {activeTab === 'menu' && <MenuManager activeTab={activeTab} />}
+        {ownerStatus === 'APPROVED' && activeTab === 'menu' && <MenuManager activeTab={activeTab} />}
       </main>
     </div>
   )
@@ -158,7 +194,7 @@ function OrderList({ orders, loading, busyId, run, onSearch, search }) {
                   <>
                     <button
                       disabled={busyId === o.id}
-                      onClick={() => run(o.id, rejectPartnerOrder)}
+                      onClick={() => run(o.id, (id) => rejectPartnerOrder(id, 'Ditolak restoran'))}
                       style={{ padding: '8px 14px', background: 'white', border: '1px solid var(--border)', borderRadius: '999px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
                     >
                       <X size={14} /> Tolak

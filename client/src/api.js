@@ -72,6 +72,10 @@ export async function getMenus(query = {}) {
 }
 
 // Owner (Restaurant Partner)
+export async function getOwnerStatus() {
+  return request('/restaurants/me/status', { method: 'GET' })
+}
+
 export async function getPartnerOrders(params = {}) {
   const search = new URLSearchParams(params).toString()
   return request(`/partner/orders?${search}`, { method: 'GET' })
