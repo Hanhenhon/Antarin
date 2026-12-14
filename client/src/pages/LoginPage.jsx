@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { User, Store, Bike, Loader2 } from 'lucide-react'
@@ -10,18 +10,33 @@ const MODES = [
 ]
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { user, loading, login } = useAuth()
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [loadingMode, setLoadingMode] = useState('')
+
+  useEffect(() => {
+    if (!loading && user) {
+      const savedMode = localStorage.getItem('antarin_mode')
+      if (savedMode === 'driver') {
+        navigate('/driver', { replace: true })
+      } else if (savedMode === 'owner') {
+        navigate('/owner', { replace: true })
+      } else {
+        navigate('/', { replace: true })
+      }
+    }
+  }, [user, loading, navigate])
 
   const handleSelectMode = async (m) => {
     setError('')
     setLoadingMode(m.id)
     try {
+      localStorage.setItem('antarin_mode', m.id)
       await login(m.email, 'password123', m.id)
-      navigate('/', { replace: true })
+      navigate(m.id === 'driver' ? '/driver' : m.id === 'owner' ? '/owner' : '/', { replace: true })
     } catch (err) {
+      localStorage.removeItem('antarin_mode')
       setError(err.message || 'Gagal masuk')
     } finally {
       setLoadingMode('')

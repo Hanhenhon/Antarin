@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Heart, UtensilsIcon, Star, Home as HomeIcon } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Heart, UtensilsIcon, Star, Home as HomeIcon, LogOut } from 'lucide-react'
 import { idr, menu } from '../data'
 import { useAuth } from '../hooks/useAuth'
 
@@ -11,7 +12,8 @@ const TABS = [
 ]
 
 export default function FavoritesPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
   const [favs, setFavs] = useState({})
   const [activeTab, setActiveTab] = useState('all')
 
@@ -67,6 +69,24 @@ export default function FavoritesPage() {
             </button>
           ))}
         </div>
+        <button
+          style={{
+            marginLeft: 'auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '6px 12px',
+            borderRadius: '999px',
+            border: '1px solid var(--border)',
+            background: '#FFFFFF',
+            color: '#64748B',
+            fontSize: '12px',
+            cursor: 'pointer',
+          }}
+          onClick={() => { logout(); navigate('/login', { replace: true }) }}
+        >
+          <LogOut size={16} /> Keluar
+        </button>
       </header>
 
       <main style={{

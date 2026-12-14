@@ -1,20 +1,23 @@
+@import url('https://fonts.googleapis.com/css2?family=Karla:wght@300;400;500;600;700&family=Playfair+Display+SC:wght@400;700&display=swap');
+
 /* ===== Design Tokens ===== */
 :root {
   --primary: #EA580C;
   --primary-hover: #C2410C;
   --primary-light: #FFEDD5;
   --primary-soft: #FFF7ED;
-  --bg: #FFFFFF;
-  --surface: #FFF7ED;
+  --bg: #FFF7ED;
+  --surface: #FFFFFF;
   --surface-cool: #F8FAFC;
   --text: #0F172A;
-  --text-muted: #64748B;
-  --border: #F1E7E0;
+  --text-muted: #475569;
+  --border: #FCEAE1;
   --border-cool: #E2E8F0;
-  --shadow: 0 4px 16px rgba(234, 88, 12, 0.06);
-  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.08);
+  --shadow: 0 4px 16px rgba(234, 88, 12, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.1);
   --radius: 16px;
-  --font: 'Poppins', system-ui, sans-serif;
+  --font: 'Karla', system-ui, sans-serif;
+  --font-heading: 'Playfair Display SC', Georgia, serif;
 }
 
 body {
@@ -27,17 +30,27 @@ body {
 
 * { box-sizing: border-box; }
 
+:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* ===== Layout ===== */
 .app {
-  display: grid;
-  grid-template-columns: 1fr 380px;
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
 }
 
-@media (max-width: 1024px) {
-  .app { grid-template-columns: 1fr; }
-  .cart-aside { display: none; }
-}
+.cart-aside { display: none; }
 
 /* ===== Main Content ===== */
 .main {
@@ -66,6 +79,12 @@ body {
   background: var(--surface);
   outline: none;
   font-size: 14px;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.search-container input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
 .search-container svg {
@@ -90,8 +109,56 @@ body {
 }
 
 /* ===== Banner ===== */
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.user-chip .avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--primary-light);
+  color: var(--primary-hover);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.btn-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.btn-logout:hover {
+  background: #FEE2E2;
+  border-color: #FECACA;
+  color: #DC2626;
+}
+
 .hero-banner {
-  background: #FFF7ED;
+  background: linear-gradient(120deg, #FFF7ED 0%, #FFEDD5 55%, #FED7AA 100%);
   border-radius: 24px;
   padding: 40px;
   display: flex;
@@ -102,8 +169,36 @@ body {
   overflow: hidden;
 }
 
+.hero-banner::before,
+.hero-banner::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.hero-banner::before {
+  width: 240px;
+  height: 240px;
+  right: -60px;
+  top: -80px;
+  background: rgba(249, 115, 22, 0.14);
+}
+
+.hero-banner::after {
+  width: 160px;
+  height: 160px;
+  right: 120px;
+  bottom: -90px;
+  background: rgba(234, 88, 12, 0.1);
+}
+
+.hero-content { position: relative; z-index: 1; }
+
 .hero-content h1 {
-  font-size: 36px;
+  font-family: var(--font-heading);
+  font-size: 40px;
+  letter-spacing: 0.02em;
   margin: 0 0 8px;
   color: var(--text);
 }
@@ -120,11 +215,15 @@ body {
   border-radius: 999px;
   border: none;
   font-weight: 600;
+  font-family: var(--font);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  transition: transform .2s, background .2s;
 }
+
+.btn-primary:hover { transform: translateY(-2px); background: var(--primary-hover); }
 
 /* ===== Categories ===== */
 .cats-grid {
@@ -142,15 +241,19 @@ body {
   gap: 12px;
   min-width: 100px;
   padding: 20px;
-  background: var(--surface);
+  background: #FFFFFF;
   border-radius: 20px;
   cursor: pointer;
-  transition: all 0.2s;
-  border: 1px solid transparent;
+  transition: transform .2s, box-shadow .2s, border-color .2s;
+  border: 1px solid var(--border);
+}
+
+.cat-item:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow);
 }
 
 .cat-item.active {
-  background: white;
   border-color: var(--primary);
   box-shadow: var(--shadow);
 }
@@ -158,12 +261,14 @@ body {
 .cat-icon {
   width: 48px;
   height: 48px;
-  background: white;
+  background: var(--primary-soft);
   border-radius: 12px;
   display: grid;
   place-items: center;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  transition: background .2s;
 }
+
+.cat-item.active .cat-icon { background: var(--primary-light); }
 
 .cat-item span {
   font-size: 13px;
@@ -183,10 +288,14 @@ body {
   padding: 16px;
   box-shadow: var(--shadow);
   position: relative;
-  transition: transform 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
+  border: 1px solid var(--border);
 }
 
-.menu-card:hover { transform: translateY(-4px); }
+.menu-card:hover {
+  transform: translateY(-6px);
+  box-shadow: var(--shadow-lg);
+}
 
 .menu-img {
   width: 100%;
@@ -229,7 +338,11 @@ body {
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition: transform .15s, background .15s;
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.3);
 }
+
+.btn-add:hover { background: var(--primary-hover); transform: scale(1.08); }
 
 /* ===== Cart Aside ===== */
 .cart-aside {
@@ -310,9 +423,14 @@ body {
   border-radius: 16px;
   border: none;
   font-weight: 700;
+  font-family: var(--font);
   margin-top: 24px;
   cursor: pointer;
+  transition: transform .2s, background .2s;
+  box-shadow: 0 6px 16px rgba(234, 88, 12, 0.25);
 }
+
+.btn-checkout:hover { background: var(--primary-hover); transform: translateY(-2px); }
 
 /* Animation */
 @keyframes fadeIn {
@@ -321,3 +439,6 @@ body {
 }
 
 .menu-card { animation: fadeIn 0.4s ease forwards; }
+
+/* ===== Driver Page ===== */
+.muted { color: var(--text-muted); font-size: 13px; }

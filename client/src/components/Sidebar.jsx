@@ -1,10 +1,10 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, MessageCircle, Wallet, Heart, FileText, Settings, LogOut, Sun, Moon } from 'lucide-react'
+import { Home, MessageCircle, Wallet, Heart, FileText, Settings, LogOut, Sun, Moon, Truck } from 'lucide-react'
 import { Logo } from './Logo'
 import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../hooks/useAuth'
 
-const ICONS = { home: Home, message: MessageCircle, wallet: Wallet, heart: Heart, history: FileText, settings: Settings }
+const ICONS = { home: Home, message: MessageCircle, wallet: Wallet, heart: Heart, history: FileText, settings: Settings, driver: Truck }
 
 export function Sidebar() {
   const nav = [
@@ -13,6 +13,7 @@ export function Sidebar() {
     { icon: 'wallet', label: 'Dompet', href: '/wallet' },
     { icon: 'heart', label: 'Favorit', href: '/favorites' },
     { icon: 'history', label: 'Riwayat', href: '/history' },
+    { icon: 'driver', label: 'Driver', href: '/driver' },
     { icon: 'settings', label: 'Pengaturan', href: '/settings' }
   ]
   const [dark, toggleTheme] = useTheme()

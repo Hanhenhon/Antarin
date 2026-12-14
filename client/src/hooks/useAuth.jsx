@@ -38,6 +38,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     localStorage.removeItem('antarin_token')
     localStorage.removeItem('antarin_user')
+    localStorage.removeItem('antarin_mode')
     setUser(null)
   }, [])
 
