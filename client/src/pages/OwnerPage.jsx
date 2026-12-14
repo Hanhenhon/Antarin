@@ -43,6 +43,13 @@ export default function OwnerPage() {
 
   useEffect(() => { checkStatus() }, [checkStatus])
 
+  // selama belum disetujui, cek status tiap 5 detik supaya begitu admin acc, dashboard langsung muncul tanpa login ulang
+  useEffect(() => {
+    if (ownerStatus === 'APPROVED') return
+    const t = setInterval(checkStatus, 5000)
+    return () => clearInterval(t)
+  }, [ownerStatus, checkStatus])
+
   const run = async (id, fn) => {
     setBusyId(id)
     try {
