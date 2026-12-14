@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useNavigate } from 'react-router-dom'
-import { Save, MapPin, Phone, User as UserIcon, Mail, ArrowLeft, Plus, Trash2, CheckCircle, X, Crosshair } from 'lucide-react'
+import { Save, MapPin, Phone, User as UserIcon, Mail, ArrowLeft, Plus, Trash2, CheckCircle, X } from 'lucide-react'
 import { getAddresses, createAddress, setDefaultAddress, deleteAddress } from '../api'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
 
-function MapClickHandler({ onPick, center = [ -6.2, 106.8 ] }) {
+function MapClickHandler({ onPick }) {
   useMapEvents({
     click: (e) => {
       const { lat, lng } = e.latlng

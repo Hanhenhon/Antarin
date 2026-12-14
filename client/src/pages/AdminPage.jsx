@@ -201,7 +201,7 @@ export default function AdminPage() {
     <div style={{ padding: '40px', background: 'var(--bg)', minHeight: '100vh' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => navigate('/login', { replace: true })}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -214,7 +214,7 @@ export default function AdminPage() {
             fontWeight: 600,
             color: 'var(--text-muted)',
           }}
-          aria-label="Kembali"
+          aria-label="Kembali ke login"
         >
           ← Kembali
         </button>
