@@ -200,8 +200,11 @@ export default function AdminPage() {
   return (
     <div style={{ padding: '40px', background: 'var(--bg)', minHeight: '100vh' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-        <button
-          onClick={() => navigate('/login', { replace: true })}
+                <button
+          onClick={() => {
+            console.log("Tombol Kembali diklik");
+            navigate('/login', { replace: true });
+          }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -213,6 +216,8 @@ export default function AdminPage() {
             cursor: 'pointer',
             fontWeight: 600,
             color: 'var(--text-muted)',
+            pointerEvents: 'auto',
+            zIndex: 9999,
           }}
           aria-label="Kembali ke login"
         >
