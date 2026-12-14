@@ -1,8 +1,9 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './hooks/useAuth'
 import HomePage from './pages/HomePage'
+import ProfilePage from './pages/ProfilePage'
+import OrderHistoryPage from './pages/OrderHistoryPage'
 import FavoritesPage from './pages/FavoritesPage'
-import HistoryPage from './pages/HistoryPage'
 import MessagesPage from './pages/MessagesPage'
 import WalletPage from './pages/WalletPage'
 import SettingsPage from './pages/SettingsPage'
@@ -33,10 +34,11 @@ export default function App() {
           <Route path="/owner" element={<ProtectedRoute><OwnerPage /></ProtectedRoute>} />
           
           <Route path="/" element={<ProtectedRoute><ModeHome /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/messages" element={<ProtectedRoute><MessagesPage /></ProtectedRoute>} />
           <Route path="/wallet" element={<ProtectedRoute><WalletPage /></ProtectedRoute>} />
           <Route path="/favorites" element={<ProtectedRoute><FavoritesPage /></ProtectedRoute>} />
-          <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
+          <Route path="/history" element={<ProtectedRoute><OrderHistoryPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/driver" element={<ProtectedRoute><DriverPage /></ProtectedRoute>} />
         </Routes>

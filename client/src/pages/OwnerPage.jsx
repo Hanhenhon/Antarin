@@ -1,49 +1,55 @@
-import { useState, useMemo } from 'react'
-import { Store, BarChart3, ShoppingCart, Users, Clock, Check, X, Search, Filter, Coffee, Utensils, Cookie, Soup, LogOut, Star } from 'lucide-react'
-import { idr, menu } from '../data'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useAuth } from '../hooks/useAuth'
-import { useNavigate } from 'react-router-dom'
-
-const mockOrders = [
-  { id: 'O-001', customer: 'Aulia R.', type: 'delivery', items: ['Nasi Goreng', 'Es Teh'], total: 42000, status: 'pending', time: '10:15' },
-  { id: 'O-002', customer: 'Budi S.', type: 'pickup', items: ['Mie Ayam'], total: 28000, status: 'ready', time: '10:32' },
-  { id: 'O-003', customer: 'Citra W.', type: 'delivery', items: ['Pizza', 'Cola'], total: 65000, status: 'preparing', time: '10:45' },
-]
+import { useNavigate, useLocation } from 'react-router-dom'
+import { Store, BarChart3, ShoppingCart, LogOut, Utensils, Check, X, Loader2 } from 'lucide-react'
+import { idr } from '../data'
+import { getPartnerOrders, acceptPartnerOrder, rejectPartnerOrder, preparePartnerOrder, readyPartnerOrder, getPartnerMenus, createPartnerMenu, updatePartnerMenu, deletePartnerMenu, uploadMenuPhoto } from '../api'
 
 export default function OwnerPage() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [activeTab, setActiveTab] = useState('dashboard')
   const [searchOrder, setSearchOrder] = useState('')
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState(null)
 
-  const handleLogout = () => {
-    logout()
-    navigate('/login', { replace: true })
+  const load = useCallback(async () => {
+    try {
+      const data = await getPartnerOrders({ scope: 'active', limit: 50 })
+      setOrders(data.data || [])
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const run = async (id, fn) => {
+    setBusyId(id)
+    try {
+      await fn(id)
+      await load()
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const filteredOrders = useMemo(() => {
-    return mockOrders.filter(o => 
-      o.id.toLowerCase().includes(searchOrder.toLowerCase()) ||
-      o.customer.toLowerCase().includes(searchOrder.toLowerCase())
+    const s = searchOrder.trim().toLowerCase()
+    if (!s) return orders
+    return orders.filter(o =>
+      o.orderCode?.toLowerCase().includes(s) ||
+      o.customerName?.toLowerCase().includes(s)
     )
-  }, [searchOrder])
+  }, [orders, searchOrder])
 
-  const statsGrid = [
-    { label: 'Pendapatan hari ini', value: idr(245000), change: '+15%', changePositive: true },
-    { label: 'Order baru', value: '3', change: '+2 dari kemarin', changePositive: true },
-    { label: 'Rating', value: '4,8', change: '⭐', changePositive: true },
-    { label: 'Sedang dimasak', value: '1', change: 'Order berikutnya', changePositive: false },
-  ]
-
-  const popularMenu = useMemo(() => {
-    return menu.slice(0, 3).map((m, i) => ({ ...m, sold: 42 + i * 17, popular: m.rate === 5 }))
-  }, [])
-
-  const popularMenuAll = useMemo(() => {
-    return menu.map((m, i) => ({ ...m, sold: 15 + (i * 11) % 35, popular: m.rate === 5 }))
-  }, [])
-
-  const chartBars = [45, 62, 55, 80, 72, 90, 68, 85, 95, 78]
+  const handleLogout = () => { logout(); navigate('/login', { replace: true }) }
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex' }}>
@@ -55,23 +61,13 @@ export default function OwnerPage() {
           { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
           { id: 'orders', label: 'Pesanan', icon: ShoppingCart },
           { id: 'menu', label: 'Menu', icon: Utensils },
-          { id: 'analytics', label: 'Analitik', icon: BarChart3 },
         ].map((t) => {
           const Icon = t.icon
           return (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                background: activeTab === t.id ? 'var(--primary)' : 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'grid',
-                placeItems: 'center'
-              }}
+              style={{ width: '48px', height: '48px', borderRadius: '12px', background: activeTab === t.id ? 'var(--primary)' : 'transparent', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
               aria-label={t.label}
               aria-pressed={activeTab === t.id}
             >
@@ -88,169 +84,281 @@ export default function OwnerPage() {
 
       <main style={{ flex: 1, padding: '32px 40px', marginLeft: '80px' }}>
         <header style={{ marginBottom: '32px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '0 0 8px' }}>Halo, Chef {user?.name || 'Rudi'}</h1>
-          <p style={{ color: 'var(--muted)', margin: 0 }}>Warung Bu Sri - Makanan Rumahan</p>
+          <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '0 0 8px' }}>Halo, Chef {user?.name || 'Siti'}</h1>
+          <p style={{ color: 'var(--muted)', margin: 0 }}>Warung Demo Nusantara</p>
         </header>
 
         {activeTab === 'dashboard' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-              {statsGrid.map((s, i) => (
+              {[
+                { label: 'Pesanan aktif', value: orders.length },
+                { label: 'Menunggu konfirmasi', value: orders.filter(o => o.status === 'AWAITING_RESTAURANT').length },
+                { label: 'Sedang disiapkan', value: orders.filter(o => ['ACCEPTED', 'PREPARING'].includes(o.status)).length },
+                { label: 'Siap diambil', value: orders.filter(o => o.status === 'READY_FOR_PICKUP').length },
+              ].map((s, i) => (
                 <div key={i} style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>{s.label}</div>
-                  <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text)', marginBottom: '4px' }}>{s.value}</div>
-                  <div style={{ fontSize: '12px', color: s.changePositive ? '#22c55e' : '#64748b' }}>{s.change}</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text)' }}>{s.value}</div>
                 </div>
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: '24px', height: '300px' }}>
-              <div style={{ flex: 1, background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
-                <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Pesanan Masuk (3)</h2>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {filteredOrders.map(o => (
-                    <div key={o.id} style={{ padding: '16px', background: 'var(--surface-cool)', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div>
-                        <div style={{ fontWeight: 600 }}>#{o.id} - {o.customer}</div>
-                        <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
-                          {o.items.join(', ')} • {idr(o.total)}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--muted)' }}>{o.time}</div>
-                      </div>
-                      {o.status === 'pending' && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button style={{ padding: '6px 12px', background: 'white', border: '1px solid var(--border)', borderRadius: '999px', cursor: 'pointer' }}>Tolak</button>
-                          <button style={{ padding: '6px 12px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '999px', cursor: 'pointer' }}>terima</button>
-                        </div>
-                      )}
-                      {o.status === 'ready' && (
-                        <button style={{ padding: '8px 16px', background: '#22c55e', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>Siap Ambil</button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ flex: 1, background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)', overflow: 'hidden' }}>
-                <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Menu Terlaris</h2>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {popularMenu.map(m => (
-                    <div key={m.id} style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                      <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--primary-light)', display: 'grid', placeItems: 'center' }}>
-                        <div style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '12px' }}>TOP</div>
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 600 }}>{m.name}</div>
-                        <div style={{ fontSize: '14px', color: 'var(--muted)' }}>{idr(m.price)} • Terjual: {m.sold}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Pesanan Masuk</h2>
+              <OrderList orders={filteredOrders} loading={loading} busyId={busyId} run={run} onSearch={setSearchOrder} search={searchOrder} />
             </div>
           </div>
         )}
 
         {activeTab === 'orders' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-              <div style={{ position: 'relative' }}>
-                <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
-                <input
-                  value={searchOrder}
-                  onChange={e => setSearchOrder(e.target.value)}
-                  placeholder="Cari order ID atau pelanggan..."
-                  style={{ paddingLeft: '40px', paddingRight: '16px', height: '44px', borderRadius: '12px', border: '1px solid var(--border)', background: 'white', fontSize: '14px' }}
-                />
-              </div>
-              <button style={{ padding: '10px 16px', borderRadius: '12px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer' }}>
-                <Filter size={18} />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {filteredOrders.map(o => (
-                <div key={o.id} style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <h3 style={{ margin: '0 0 8px' }}>#{o.id}</h3>
-                      <div style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '8px' }}>{o.customer}</div>
-                      <div style={{ fontSize: '13px', marginBottom: '8px' }}>
-                        Items: {o.items.join(', ')}
-                      </div>
-                    </div>
-                    <span style={{ background: o.status === 'ready' ? '#dcfce7' : o.status === 'completed' ? '#e0f2fe' : '#fef3c7', color: o.status === 'ready' ? '#166534' : o.status === 'completed' ? '#0c4a6e' : '#92400e', padding: '4px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 600 }}>
-                      {o.status}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '16px', alignItems: 'center', marginTop: '16px' }}>
-                    <div style={{ fontWeight: 700 }}>{idr(o.total)}</div>
-                    <div style={{ fontSize: '13px', color: 'var(--muted)' }}>{o.time}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Semua Pesanan Aktif</h2>
+            <OrderList orders={filteredOrders} loading={loading} busyId={busyId} run={run} onSearch={setSearchOrder} search={searchOrder} />
           </div>
         )}
 
-        {activeTab === 'menu' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Menu Warung</h2>
-              <button style={{ padding: '10px 20px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer' }}>
-                + Tambah Menu
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-              {popularMenuAll.map(m => (
-                <div key={m.id} style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
-                  <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                    <div style={{ width: '60px', height: '60px', borderRadius: '12px', background: m.popular ? 'var(--primary-light)' : 'var(--surface-cool)', display: 'grid', placeItems: 'center' }}>
-                      {m.popular && <span style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '10px' }}>POPULAR</span>}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600, fontSize: '16px', marginBottom: '4px' }}>{m.name}</div>
-                      <div style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '8px' }}>{idr(m.price)}</div>
-                      <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: 'var(--muted)' }}>
-                        <span>Terjual: {m.sold}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'analytics' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px' }}>Pendapatan 30 Hari Terakhir</h2>
-              <div style={{ height: '200px', display: 'flex', alignItems: 'flex-end', gap: '8px', justifyContent: 'center' }}>
-                {chartBars.map((h, i) => (
-                  <div key={i} style={{ flex: 1, maxWidth: '16px', background: 'var(--primary)', borderRadius: '4px 4px 0 0', height: `${h}%` }} />
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
-              <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>Konversi Order</div>
-                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text)' }}>85%</div>
-              </div>
-              <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>Rata-rata Waktu Proses</div>
-                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text)' }}>22 <span style={{ fontSize: '14px' }}>menit</span></div>
-              </div>
-              <div style={{ background: 'white', padding: '20px', borderRadius: '20px', boxShadow: 'var(--shadow)', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>Customer Baru</div>
-                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text)' }}>42</div>
-              </div>
-            </div>
-          </div>
-        )}
+        {activeTab === 'menu' && <MenuManager activeTab={activeTab} />}
       </main>
+    </div>
+  )
+}
+
+function OrderList({ orders, loading, busyId, run, onSearch, search }) {
+  if (loading) return <p style={{ color: 'var(--muted)' }}><Loader2 className="spin" size={16} /> Memuat...</p>
+
+  return (
+    <>
+      <div style={{ position: 'relative', marginBottom: '16px' }}>
+        <input
+          value={search}
+          onChange={e => onSearch(e.target.value)}
+          placeholder="Cari order ID atau pelanggan..."
+          style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface-cool)', fontSize: '14px' }}
+        />
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {orders.map(o => {
+          const items = o.itemsString || `${o.itemCount} item`
+          const canAct = o.status === 'AWAITING_RESTAURANT'
+          const canPrepare = o.status === 'ACCEPTED'
+          const canReady = o.status === 'PREPARING'
+          return (
+            <div key={o.id} style={{ padding: '16px', background: 'var(--surface-cool)', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>#{o.orderCode} - {o.customerName}</div>
+                <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
+                  {items} • {idr(o.total)} • <span style={{ fontWeight: 600 }}>{o.statusLabel}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {canAct && (
+                  <>
+                    <button
+                      disabled={busyId === o.id}
+                      onClick={() => run(o.id, rejectPartnerOrder)}
+                      style={{ padding: '8px 14px', background: 'white', border: '1px solid var(--border)', borderRadius: '999px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                    >
+                      <X size={14} /> Tolak
+                    </button>
+                    <button
+                      disabled={busyId === o.id}
+                      onClick={() => run(o.id, acceptPartnerOrder)}
+                      style={{ padding: '8px 16px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '999px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                    >
+                      <Check size={14} /> Terima
+                    </button>
+                  </>
+                )}
+                {canPrepare && (
+                  <button
+                    disabled={busyId === o.id}
+                    onClick={() => run(o.id, preparePartnerOrder)}
+                    style={{ padding: '8px 16px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                  >
+                    Mulai Siapkan
+                  </button>
+                )}
+                {canReady && (
+                  <button
+                    disabled={busyId === o.id}
+                    onClick={() => run(o.id, readyPartnerOrder)}
+                    style={{ padding: '8px 16px', background: '#22c55e', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+                  >
+                    Siap Ambil Driver
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+        {orders.length === 0 && <p style={{ margin: '12px 0', color: 'var(--muted)' }}>Belum ada pesanan aktif.</p>}
+      </div>
+    </>
+  )
+}
+
+function MenuManager() {
+  const [menus, setMenus] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState(null)
+  const [showForm, setShowForm] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState({ name: '', description: '', price: '', isAvailable: true })
+
+  const loadMenus = useCallback(async () => {
+    try {
+      const data = await getPartnerMenus()
+      setMenus(data.data || [])
+    } catch (e) {
+      alert(e.message || 'Gagal memuat menu')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadMenus() }, [loadMenus])
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Yakin hapus menu ini?')) return
+    setBusyId(id)
+    try {
+      await deletePartnerMenu(id)
+      setMenus(prev => prev.filter(m => m.id !== id))
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleSave = async () => {
+    const { photo, ...fields } = form
+    const data = { ...fields, price: parseInt(form.price) }
+    try {
+      const res = editing
+        ? await updatePartnerMenu(editing.id, data)
+        : await createPartnerMenu(data)
+      if (photo) await uploadMenuPhoto(res.menu.id, photo)
+      setShowForm(false)
+      setForm({ name: '', description: '', price: '', isAvailable: true, photo: null })
+      setEditing(null)
+      loadMenus()
+    } catch (e) {
+      alert(e.message)
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>Daftar Menu</h2>
+        <button
+          onClick={() => { setShowForm(true); setEditing(null); setForm({ name: '', description: '', price: '', isAvailable: true, photo: null }) }}
+          style={{ padding: '8px 16px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 600 }}
+        >
+          + Tambah Menu
+        </button>
+      </div>
+
+      {loading ? (
+        <p style={{ color: 'var(--muted)' }}><Loader2 className="spin" size={16} /> Memuat menu...</p>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '16px' }}>
+          {menus.map(m => (
+            <div key={m.id} style={{ background: 'var(--surface-cool)', padding: '16px', borderRadius: '16px' }}>
+              {m.photoUrl && (
+                <img src={m.photoUrl} alt={m.name} style={{ width: '100%', height: '80px', objectFit: 'cover', borderRadius: '8px', marginBottom: '8px' }} />
+              )}
+              <div style={{ fontWeight: 600 }}>{m.name}</div>
+              <div style={{ fontSize: '13px', color: 'var(--muted)' }}>{idr(m.price)}</div>
+              <div style={{ fontSize: '12px', marginTop: '8px', color: 'var(--muted)' }}>
+                {m.description?.slice(0, 50)}{m.description?.length > 50 && '...'}
+              </div>
+              <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                <button
+                  onClick={() => { setEditing(m); setForm({ name: m.name, description: m.description || '', price: m.price, isAvailable: m.isAvailable, photo: null }); setShowForm(true) }}
+                  style={{ flex: 1, padding: '8px', background: 'white', border: '1px solid var(--border)', borderRadius: '8px', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={() => handleDelete(m.id)}
+                  disabled={busyId === m.id}
+                  style={{ flex: 1, padding: '8px', background: 'white', border: '1px solid var(--border)', borderRadius: '8px', cursor: 'pointer', fontSize: '13px' }}
+                >
+                  Hapus
+                </button>
+              </div>
+            </div>
+          ))}
+          {menus.length === 0 && <p style={{ color: 'var(--muted)' }}>Belum ada menu. Tambahkan menu baru!</p>}
+        </div>
+      )}
+
+      {showForm && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div style={{ background: 'white', padding: '24px', borderRadius: '20px', width: '100%', maxWidth: '400px' }}>
+            <h3 style={{ margin: '0 0 16px', fontSize: '18px', fontWeight: 700 }}>{editing ? 'Edit Menu' : 'Tambah Menu'}</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input
+                value={form.name}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+                placeholder="Nama menu"
+                style={{ padding: '12px', borderRadius: '12px', border: '1px solid var(--border)' }}
+              />
+              <textarea
+                value={form.description}
+                onChange={e => setForm({ ...form, description: e.target.value })}
+                placeholder="Deskripsi (opsional)"
+                rows={3}
+                style={{ padding: '12px', borderRadius: '12px', border: '1px solid var(--border)' }}
+              />
+              <input
+                value={form.price}
+                onChange={e => setForm({ ...form, price: e.target.value })}
+                placeholder="Harga"
+                type="number"
+                style={{ padding: '12px', borderRadius: '12px', border: '1px solid var(--border)' }}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  checked={form.isAvailable}
+                  onChange={e => setForm({ ...form, isAvailable: e.target.checked })}
+                />
+                Tersedia
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px', border: '1px dashed var(--border)', borderRadius: '12px', cursor: 'pointer', fontSize: '13px', color: 'var(--muted)' }}>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={e => setForm({ ...form, photo: e.target.files[0] || null })}
+                  style={{ display: 'none' }}
+                />
+                {form.photo ? form.photo.name : (editing?.photoUrl ? 'Ganti foto menu' : 'Tambah foto menu (opsional)')}
+              </label>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', marginTop: '24px' }}>
+              <button
+                onClick={() => { setShowForm(false); setForm({ name: '', description: '', price: '', isAvailable: true, photo: null }) }}
+                style={{ flex: 1, padding: '12px', background: 'white', border: '1px solid var(--border)', borderRadius: '12px', cursor: 'pointer' }}
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={busyId === editing?.id}
+                style={{ flex: 1, padding: '12px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 600 }}
+              >
+                Simpan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

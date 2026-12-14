@@ -1,7 +1,9 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Search, ShoppingBag, Plus, ArrowRight, Star, UserRound, MapPin, Home, ReceiptText, X } from 'lucide-react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { Search, ShoppingBag, Plus, ArrowRight, Star, UserRound, MapPin, Home, ReceiptText, X, Loader2 } from 'lucide-react'
 import { Pizza, CupSoda, Cookie, Beef, Soup, Coffee, Fish, Utensils } from 'lucide-react'
-import { categories, menu, idr } from '../data'
+import { categories, idr } from '../data'
+import { getMenus, doCheckout, getAddresses } from '../api'
 
 const CAT_ICON = {
   makanan: Utensils,
@@ -15,44 +17,99 @@ const CAT_ICON = {
   pizza: Pizza,
 }
 
-// Only expose categories that actually have menu items, so a tile never renders an empty grid.
-const populatedCategories = categories.filter((c) => menu.some((m) => m.cat === c.id))
-
 export default function HomePage() {
-  const [cat, setCat] = useState(populatedCategories[0]?.id ?? 'makanan')
+  const [activeCat, setActiveCat] = useState('makanan')
   const [q, setQ] = useState('')
   const [cart, setCart] = useState({})
   const [showCart, setShowCart] = useState(false)
-  const [role, setRole] = useState('Pengguna')
+  const [role, setRole] = useState('beranda')
+  const [menus, setMenus] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [checkingOut, setCheckingOut] = useState(false)
+  const navigate = useNavigate()
 
-  // Lock scroll + close on Esc while the cart drawer is open.
   useEffect(() => {
-    if (!showCart) return
-    const onKey = (e) => { if (e.key === 'Escape') setShowCart(false) }
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.body.style.overflow = ''
-      window.removeEventListener('keydown', onKey)
+    async function load() {
+      try {
+        const data = await getMenus()
+        setMenus(data.data || [])
+      } catch (e) {
+        console.error('Failed to load menus', e)
+      } finally {
+        setLoading(false)
+      }
     }
-  }, [showCart])
-  
-  const list = useMemo(() => {
+    load()
+  }, [])
+
+  const filteredMenus = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return s ? menu.filter((m) => m.name.toLowerCase().includes(s)) : menu.filter((m) => m.cat === cat)
-  }, [q, cat])
+    if (s) return menus.filter(m => m.name.toLowerCase().includes(s))
+    // category mapping simple for demo
+    return menus
+  }, [menus, q])
 
-  const lines = menu.filter((m) => cart[m.id]).map((m) => ({ ...m, qty: cart[m.id] }))
-  const total = lines.reduce((a, l) => a + l.price * l.qty, 0)
-  const count = lines.reduce((a, l) => a + l.qty, 0)
-  const shipping = total >= 100000 ? 0 : 8000
+  const cartLines = useMemo(() => {
+    return Object.entries(cart).map(([id, qty]) => {
+      const menu = menus.find(m => m.id === Number(id))
+      return menu ? { ...menu, qty } : null
+    }).filter(Boolean)
+  }, [cart, menus])
 
-  const change = (id, d) => setCart((c) => {
-    const n = (c[id] || 0) + d
-    if (n > 0) return { ...c, [id]: n }
-    const { [id]: _, ...rest } = c
-    return rest
+  const subtotal = cartLines.reduce((a, l) => a + l.price * l.qty, 0)
+  const count = cartLines.reduce((a, l) => a + l.qty, 0)
+  const shipping = subtotal > 0 ? 8000 : 0
+
+  const change = (id, d) => setCart(prev => {
+    const n = (prev[id] || 0) + d
+    if (n > 0) return { ...prev, [id]: n }
+    const next = { ...prev }
+    delete next[id]
+    return next
   })
+
+  const handleCheckout = async () => {
+    if (cartLines.length === 0) return
+    setCheckingOut(true)
+    try {
+      // 1. Ambil alamat default
+      const addresses = await getAddresses()
+      const addr = addresses.find(a => a.isDefault) || addresses[0]
+      if (!addr) {
+        alert('Silakan tambah alamat pengiriman dulu di profil')
+        navigate('/profile')
+        return
+      }
+
+      // 2. Karena backend cart logic butuh addItem satu-satu, tapi untuk demo ini
+      // kita asumsikan server-side checkout bisa dapet cart. 
+      // Tapi backend kita butuh cart di DB. Jadi kita addItem dulu.
+      // Kita clear cart dulu di DB biar bersih
+      await fetch('/api/cart', { method: 'DELETE', headers: { 'Authorization': `Bearer ${localStorage.getItem('antarin_token')}` } })
+      
+      for (const line of cartLines) {
+        await fetch('/api/cart/items', {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('antarin_token')}` 
+          },
+          body: JSON.stringify({ menuId: line.id, quantity: line.qty })
+        })
+      }
+
+      // 3. Do real checkout (COD default for demo)
+      const res = await doCheckout({ addressId: addr.id, paymentMethod: 'COD' })
+      alert('Pesanan berhasil dibuat! Driver akan segera menjemput.')
+      setCart({})
+      setShowCart(false)
+      navigate('/history')
+    } catch (e) {
+      alert(e.message || 'Checkout gagal')
+    } finally {
+      setCheckingOut(false)
+    }
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', paddingBottom: '100px' }}>
@@ -61,16 +118,11 @@ export default function HomePage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', background: 'var(--surface-cool)', borderRadius: '999px', fontSize: '13px', cursor: 'pointer' }}>
           <MapPin size={16} color="var(--primary)" />
           <span style={{ color: 'var(--text-muted)' }}>Dikirim ke</span>
-          <span style={{ fontWeight: 600 }}>Jl. Jend. Sudirman, Jakarta</span>
+          <span style={{ fontWeight: 600 }}>Alamat Saya</span>
         </div>
         <div className="search-container" style={{ flex: 1, maxWidth: '400px' }}>
           <Search size={18} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari menu atau restoran..." />
-        </div>
-        <div style={{ display: 'flex', gap: '8px', background: '#0F172A', padding: '4px', borderRadius: '999px' }}>
-           {['Pengguna', 'Driver', 'Pemilik Warung'].map(m => (
-             <button key={m} style={{ padding: '8px 16px', borderRadius: '999px', border: 'none', background: m === 'Pengguna' ? 'var(--surface)' : 'transparent', color: m === 'Pengguna' ? 'black' : 'white', fontSize: '13px', cursor: 'pointer' }}>{m}</button>
-           ))}
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari menu..." />
         </div>
         <button onClick={() => setShowCart(true)} style={{ position: 'relative', border: 'none', background: 'none', cursor: 'pointer' }}>
           <ShoppingBag />
@@ -79,58 +131,56 @@ export default function HomePage() {
       </header>
 
       <main style={{ padding: '32px 40px', maxWidth: '1200px', margin: '0 auto' }}>
-        <section className="hero-banner">
-          <div className="hero-content">
-            <h1>Lapar? Antarin aja.</h1>
-            <p>Gratis ongkir untuk pembelian di atas Rp 100.000</p>
-            <button className="btn-primary">Pesan sekarang <ArrowRight size={16} /></button>
-          </div>
+        <section className="hero-banner" style={{ background: 'linear-gradient(135deg, var(--primary) 0%, #FF8C42 100%)', borderRadius: '24px', padding: '40px', color: 'white', marginBottom: '40px' }}>
+          <h1 style={{ fontSize: '36px', fontWeight: 800, margin: '0 0 16px' }}>Lapar? Antarin aja.</h1>
+          <p style={{ fontSize: '18px', opacity: 0.9, marginBottom: '24px' }}>Makanan favoritmu, diantar secepat kilat.</p>
+          <button className="btn-primary" style={{ background: 'white', color: 'var(--primary)', padding: '12px 24px', borderRadius: '12px', border: 'none', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>Pesan sekarang <ArrowRight size={16} /></button>
         </section>
 
-        <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '24px' }}>Kategori Menu</h2>
-        <div className="cats-grid" style={{ marginBottom: '40px' }}>
-          {populatedCategories.map((c) => {
-            const Icon = CAT_ICON[c.id] ?? Utensils
-            return (
-              <div key={c.id} className={`cat-item ${cat === c.id ? 'active' : ''}`} onClick={() => { setCat(c.id); setQ('') }}>
-                <div className="cat-icon"><Icon size={24} color="var(--primary)" /></div>
-                <span style={{ fontWeight: cat === c.id ? 700 : 500 }}>{c.label}</span>
-              </div>
-            )
-          })}
-        </div>
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: '40px' }}><Loader2 className="spin" /> Memuat menu...</div>
+        ) : (
+          <>
+            <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '24px' }}>Kategori</h2>
+            <div className="cats-grid" style={{ display: 'flex', gap: '16px', marginBottom: '40px', overflowX: 'auto', paddingBottom: '8px' }}>
+              {categories.map((c) => {
+                const Icon = CAT_ICON[c.id] ?? Utensils
+                return (
+                  <div key={c.id} className={`cat-item ${activeCat === c.id ? 'active' : ''}`} onClick={() => setActiveCat(c.id)} style={{ padding: '16px 24px', background: activeCat === c.id ? 'var(--primary)' : 'white', borderRadius: '16px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', flex: 'none' }}>
+                    <Icon size={20} color={activeCat === c.id ? 'white' : 'var(--primary)'} />
+                    <span style={{ fontWeight: 600, color: activeCat === c.id ? 'white' : 'black' }}>{c.label}</span>
+                  </div>
+                )
+              })}
+            </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px' }}>
-          <h2 style={{ fontSize: '20px', fontWeight: 700 }}>{q ? `Hasil: "${q}"` : 'Menu Populer'}</h2>
-          <a href="#" style={{ color: 'var(--primary)', textDecoration: 'none', fontWeight: 600 }}>Lihat semua →</a>
-        </div>
-        <div className="menu-grid">
-          {list.length === 0 && (
-            <p style={{ color: 'var(--text-muted)', gridColumn: '1 / -1', padding: '24px 0' }}>
-              Tidak ada menu untuk pencarian ini.
-            </p>
-          )}
-          {list.map(item => (
-            <article key={item.id} className="menu-card" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <img src={item.photoUrl} alt={item.name} className="menu-img" style={{ height: '160px', objectFit: 'cover' }} />
-              <h3 style={{ fontSize: '15px', margin: 0 }}>{item.name}</h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                 <Star size={14} fill="#FFC107" color="#FFC107" /> {item.rate}.0 · {300 + (item.price % 400)} terjual
-              </div>
-              <div className="menu-price" style={{ marginTop: 'auto' }}>{idr(item.price)}</div>
-              <button className="btn-add" onClick={() => change(item.id, 1)} aria-label={`Tambah ${item.name}`}><Plus size={20} /></button>
-            </article>
-          ))}
-        </div>
+            <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '24px' }}>{q ? `Hasil pencarian: ${q}` : 'Menu Spesial'}</h2>
+            <div className="menu-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '24px' }}>
+              {filteredMenus.map(item => (
+                <article key={item.id} style={{ background: 'white', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', position: 'relative' }}>
+                  <img src={item.photoUrl || 'https://via.placeholder.com/400x300'} style={{ width: '100%', height: '180px', objectFit: 'cover' }} />
+                  <div style={{ padding: '20px' }}>
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 4px' }}>{item.name}</h3>
+                    <p style={{ fontSize: '13px', color: 'var(--muted)', margin: '0 0 12px', height: '36px', overflow: 'hidden' }}>{item.description}</p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 800, fontSize: '18px', color: 'var(--primary)' }}>{idr(item.price)}</span>
+                      <button onClick={() => change(item.id, 1)} style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }}><Plus size={20} /></button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
       </main>
 
-      <nav style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: 'white', padding: '8px', borderRadius: '999px', boxShadow: '0 10px 40px rgba(0,0,0,0.1)', display: 'flex', gap: '8px' }}>
+      <nav style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: 'white', padding: '8px', borderRadius: '999px', boxShadow: '0 10px 40px rgba(0,0,0,0.1)', display: 'flex', gap: '8px', zIndex: 50 }}>
         {[
-          { label: 'Beranda', icon: Home, id: 'beranda' },
-          { label: 'Pesanan Saya', icon: ReceiptText, id: 'pesanan' },
-          { label: 'Profil Saya', icon: UserRound, id: 'profil' }
+          { label: 'Beranda', icon: Home, id: 'beranda', href: '/' },
+          { label: 'Pesanan', icon: ReceiptText, id: 'pesanan', href: '/history' },
+          { label: 'Profil', icon: UserRound, id: 'profil', href: '/profile' }
         ].map(n => (
-          <button key={n.id} onClick={() => { setRole(n.id); if (n.id === 'pesanan') setShowCart(true); if (n.id === 'profil') navigate('/profile'); }} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 20px', borderRadius: '999px', border: 'none', background: role === n.id ? 'var(--primary)' : 'transparent', color: role === n.id ? 'white' : 'var(--text-muted)', fontWeight: 600, cursor: 'pointer' }}>
+          <button key={n.id} onClick={() => { setRole(n.id); navigate(n.href); }} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 20px', borderRadius: '999px', border: 'none', background: location.pathname === n.href ? 'var(--primary)' : 'transparent', color: location.pathname === n.href ? 'white' : 'var(--text-muted)', fontWeight: 600, cursor: 'pointer' }}>
             <n.icon size={20} /> {n.label}
           </button>
         ))}
@@ -141,32 +191,46 @@ export default function HomePage() {
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.4)' }} onClick={() => setShowCart(false)} />
           <div style={{ position: 'absolute', right: 0, top: 0, height: '100%', width: '400px', background: 'white', boxShadow: '-12px 0 32px rgba(0,0,0,0.1)', padding: '32px', display: 'flex', flexDirection: 'column' }}>
              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-                <h2 style={{ fontSize: '20px', fontWeight: 700 }}>Pesanan Saya <span style={{ background: 'var(--primary-light)', padding: '2px 8px', borderRadius: '999px', fontSize: '12px', color: 'var(--primary)' }}>{count} item</span></h2>
-                <button onClick={() => setShowCart(false)} style={{ borderRadius: '50%', width: 36, height: 36, border: '1px solid var(--border)', background: 'none' }}>X</button>
+                <h2 style={{ fontSize: '20px', fontWeight: 700 }}>Keranjang Saya</h2>
+                <button onClick={() => setShowCart(false)} style={{ borderRadius: '50%', width: 36, height: 36, border: '1px solid var(--border)', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
              </div>
-             <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Antarin Kitchen · estimasi tiba 25-35 menit</p>
+             
              <div style={{ flex: 1, overflowY: 'auto' }}>
-               {lines.map(l => (
-                 <div key={l.id} style={{ display: 'flex', gap: '16px', marginBottom: '20px', alignItems: 'center' }}>
-                    <img src={l.photoUrl} style={{ width: 64, height: 64, borderRadius: '12px' }} />
+               {cartLines.length === 0 ? (
+                 <div style={{ textAlign: 'center', padding: '40px', color: 'var(--muted)' }}>Keranjang kosong</div>
+               ) : (
+                 cartLines.map(l => (
+                  <div key={l.id} style={{ display: 'flex', gap: '16px', marginBottom: '20px' }}>
+                    <img src={l.photoUrl} style={{ width: 64, height: 64, borderRadius: '12px', objectFit: 'cover' }} />
                     <div style={{ flex: 1 }}>
-                       <div style={{ fontWeight: 600 }}>{l.name}</div>
-                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
-                          <button onClick={() => change(l.id, -1)} style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid var(--border)' }}>-</button>
-                          {l.qty}
-                          <button onClick={() => change(l.id, 1)} style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid var(--border)' }}>+</button>
-                       </div>
+                      <div style={{ fontWeight: 600 }}>{l.name}</div>
+                      <div style={{ fontSize: '13px', color: 'var(--muted)' }}>{idr(l.price)}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
+                        <button onClick={() => change(l.id, -1)} style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid var(--border)', background: 'white', cursor: 'pointer' }}>-</button>
+                        <span style={{ fontWeight: 600 }}>{l.qty}</span>
+                        <button onClick={() => change(l.id, 1)} style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid var(--border)', background: 'white', cursor: 'pointer' }}>+</button>
+                      </div>
                     </div>
                     <div style={{ fontWeight: 700 }}>{idr(l.price * l.qty)}</div>
-                 </div>
-               ))}
+                  </div>
+                 ))
+               )}
              </div>
-             <div style={{ borderTop: '1px solid var(--border)', paddingTop: '24px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}><span>Subtotal</span><span>{idr(total)}</span></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}><span>Ongkos kirim</span><span>{shipping === 0 ? 'Gratis' : idr(shipping)}</span></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '18px', fontWeight: 700 }}><span>Total</span><span>{idr(total + shipping)}</span></div>
-                <button className="btn-checkout" onClick={() => { alert('Pesanan berhasil, kurir segera meluncur'); setCart({}); setShowCart(false) }}>Checkout</button>
-             </div>
+
+             {cartLines.length > 0 && (
+               <div style={{ borderTop: '1px solid var(--border)', paddingTop: '24px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}><span>Subtotal</span><span>{idr(subtotal)}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}><span>Ongkos kirim</span><span>{idr(shipping)}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '20px', fontWeight: 800, marginBottom: '24px' }}><span>Total</span><span>{idr(subtotal + shipping)}</span></div>
+                  <button 
+                    disabled={checkingOut}
+                    onClick={handleCheckout}
+                    style={{ width: '100%', background: 'var(--primary)', color: 'white', padding: '16px', borderRadius: '16px', border: 'none', fontWeight: 700, cursor: checkingOut ? 'not-allowed' : 'pointer', fontSize: '16px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}
+                  >
+                    {checkingOut ? <><Loader2 size={20} className="spin" /> Memproses...</> : 'Pesan Sekarang'}
+                  </button>
+               </div>
+             )}
           </div>
         </div>
       )}

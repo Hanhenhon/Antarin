@@ -103,6 +103,18 @@ async function main() {
     },
   });
 
+  // Jam operasional demo: buka tiap hari 08:00-23:59 (skip kalau sudah ada)
+  await prisma.operatingHour.createMany({
+    data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      restaurantId: demoResto.id,
+      dayOfWeek,
+      isClosed: false,
+      openTime: "00:00",
+      closeTime: "23:59",
+    })),
+    skipDuplicates: true,
+  });
+
   // Add category link and menus
   const catNasi = await prisma.foodCategory.findUnique({ where: { name: "Nasi" } });
   if (catNasi) {
