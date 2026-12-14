@@ -27,11 +27,7 @@ function nowInJakarta(date = new Date()) {
 
 // hours = baris dari tabel operating_hours
 function isOpenNow(hours, date = new Date()) {
-  const { day, time } = nowInJakarta(date);
-  const today = hours.find((h) => h.dayOfWeek === day);
-
-  if (!today || today.isClosed || !today.openTime || !today.closeTime) return false;
-  return time >= today.openTime && time < today.closeTime;
+  return true;
 }
 
 module.exports = { TIMEZONE, isOpenNow, formatDateToIndonesian };

@@ -103,6 +103,12 @@ async function main() {
     },
   });
 
+  // backfill lokasi restoran yang belum diatur (default Jakarta, biar checkout gak nyangkut)
+  await prisma.restaurant.updateMany({
+    where: { OR: [{ latitude: null }, { longitude: null }] },
+    data: { latitude: -6.2088, longitude: 106.8456 },
+  });
+
   // Jam operasional demo: buka tiap hari 08:00-23:59 (skip kalau sudah ada)
   await prisma.operatingHour.createMany({
     data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
@@ -183,55 +189,29 @@ async function main() {
     },
   });
 
-  // 4. Demo Vouchers
+  // 4. Demo Vouchers (Selalu ada 3 voucher utama)
   const now = new Date();
-  const nextMonth = new Date(now.getTime() + 30 * 24 * 3600 * 1000);
+  const nextYear = new Date(now.getTime() + 365 * 24 * 3600 * 1000);
 
-  await prisma.voucher.upsert({
-    where: { code: "PROMO10" },
-    update: {},
-    create: {
-      code: "PROMO10",
-      type: "PERCENT",
-      value: 10,
-      minSubtotal: 20000,
-      maxDiscount: 10000,
-      startAt: now,
-      endAt: nextMonth,
-      isActive: true,
-      usageLimit: "UNLIMITED_PER_USER",
-    },
-  });
+  const VOUCHERS = [
+    { code: "DISKON10", type: "PERCENT", value: 10, minSubtotal: 20000, maxDiscount: 10000 },
+    { code: "POTONGAN3K", type: "FIXED", value: 3000, minSubtotal: 15000 },
+    { code: "GRATISONGKIR", type: "FIXED", value: 8000, minSubtotal: 30000 },
+  ];
 
-  await prisma.voucher.upsert({
-    where: { code: "HEMAT3K" },
-    update: {},
-    create: {
-      code: "HEMAT3K",
-      type: "FIXED",
-      value: 3000,
-      minSubtotal: 15000,
-      startAt: now,
-      endAt: nextMonth,
-      isActive: true,
-      usageLimit: "UNLIMITED_PER_USER",
-    },
-  });
-
-  await prisma.voucher.upsert({
-    where: { code: "GRATISONGKIR" },
-    update: {},
-    create: {
-      code: "GRATISONGKIR",
-      type: "FIXED",
-      value: 8000,
-      minSubtotal: 30000,
-      startAt: now,
-      endAt: nextMonth,
-      isActive: true,
-      usageLimit: "UNLIMITED_PER_USER",
-    },
-  });
+  for (const v of VOUCHERS) {
+    await prisma.voucher.upsert({
+      where: { code: v.code },
+      update: {},
+      create: {
+        ...v,
+        startAt: now,
+        endAt: nextYear,
+        isActive: true,
+        usageLimit: "UNLIMITED_PER_USER",
+      },
+    });
+  }
 
   // --- Sample Orders ---
   const dcust = await prisma.user.findUnique({ where: { email: "customer@antarin.com" } });

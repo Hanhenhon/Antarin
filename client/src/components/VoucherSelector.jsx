@@ -18,8 +18,8 @@ export function VoucherSelector({ subtotal, shipping, selectedVoucher, onSelect 
 
   // Simulated vouchers for testing (remove after DB is ready)
   const MOCK_VOUCHERS = [
-    { id: 1, code: "PROMO10", type: "PERCENT", value: 10, minSubtotal: 20000, maxDiscount: 10000 },
-    { id: 2, code: "HEMAT3K", type: "FIXED", value: 3000, minSubtotal: 15000 },
+    { id: 1, code: "DISKON10", type: "PERCENT", value: 10, minSubtotal: 20000, maxDiscount: 10000 },
+    { id: 2, code: "POTONGAN3K", type: "FIXED", value: 3000, minSubtotal: 15000 },
     { id: 3, code: "GRATISONGKIR", type: "FIXED", value: 8000, minSubtotal: 30000 },
   ]
 

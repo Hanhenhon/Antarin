@@ -27,6 +27,9 @@ async function registerRestaurant(req, res) {
             description: body.description,
             address: body.address,
             phone: body.phone,
+            // ponytail: default lokasi Jakarta, ganti nanti kalau ada form set lokasi
+            latitude: -6.2088,
+            longitude: 106.8456,
             documents: {
               create: {
                 fileName: req.file.filename,
