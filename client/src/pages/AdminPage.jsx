@@ -24,7 +24,7 @@ const formatCurrency = (value) => {
 }
 
 export default function AdminPage() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('dashboard')
   const [summary, setSummary] = useState(null)
@@ -202,8 +202,8 @@ export default function AdminPage() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
                 <button
           onClick={() => {
-            console.log("Tombol Kembali diklik");
-            navigate('/login', { replace: true });
+            logout()
+            navigate('/login', { replace: true })
           }}
           style={{
             display: 'flex',
@@ -216,8 +216,6 @@ export default function AdminPage() {
             cursor: 'pointer',
             fontWeight: 600,
             color: 'var(--text-muted)',
-            pointerEvents: 'auto',
-            zIndex: 9999,
           }}
           aria-label="Kembali ke login"
         >
